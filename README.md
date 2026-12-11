@@ -68,3 +68,10 @@ src/
   App.config          Runtime config (TLS 1.2)
 build.ps1             csc.exe build script
 ```
+
+## Release and build dependencies
+
+- **Dependencies:** Windows, PowerShell, and the .NET Framework 4.8 compiler (`csc.exe`); there are no NuGet packages.
+- **Version:** update `version.txt`.
+- **Build:** run `./build.ps1` in PowerShell from the repository root; it creates `bin\DriversGet.exe`.
+- **Publish manually:** authenticate `gh` with `gh auth login`, then run `gh release create v<VERSION> bin\DriversGet.exe --title "DriversGet <VERSION>" --generate-notes`; alternatively create the tag/release in GitHub and upload the executable. Pushing code does not build or publish a release.

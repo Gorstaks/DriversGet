@@ -75,3 +75,7 @@ build.ps1             csc.exe build script
 - **Version:** update `version.txt`.
 - **Build:** run `./build.ps1` in PowerShell from the repository root; it creates `bin\DriversGet.exe`.
 - **Publish manually:** authenticate `gh` with `gh auth login`, then run `gh release create v<VERSION> bin\DriversGet.exe --title "DriversGet <VERSION>" --generate-notes`; alternatively create the tag/release in GitHub and upload the executable. Pushing code does not build or publish a release.
+
+## Code signing policy
+
+Original project code is available under the [MIT license](LICENSE). Third-party components and artwork retain their own terms. See the [Code signing policy](SIGNING.md) for the proposed signing process, privacy information and removal instructions. No application has been submitted by this workflow. Existing downloads have not been signed through this workflow.

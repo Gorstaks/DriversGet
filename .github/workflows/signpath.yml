@@ -31,7 +31,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if (Test-Path 'bin/DriversGet.exe') { throw 'Prebuilt input rejected' }
-          ./build.ps1
+          & powershell.exe -NoProfile -File ./build.ps1
           if ($LASTEXITCODE) { throw 'Build failed' }
       - name: Validate release metadata and artifact policy
         id: check

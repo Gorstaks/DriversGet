@@ -6,6 +6,21 @@ A successful download only means you received a file. Check the GPU model and Wi
 
 [How to run it](#run) · [How downloads work](#why-only-nvidia-auto-downloads) · [Build from source](#build)
 
+## Install
+
+Download the latest version from [GitHub Releases](https://github.com/Gorstaks/DriversGet/releases/latest), or install it with a package manager.
+
+```powershell
+# Scoop
+scoop bucket add gorstaks https://github.com/Gorstaks/scoop-bucket
+scoop install gorstaks/driversget
+
+# Chocolatey (administrator PowerShell)
+choco install gorstaks-driversget
+```
+
+Update with `scoop update gorstaks/driversget` or `choco upgrade gorstaks-driversget`.
+
 ## Features
 
 - **NVIDIA** - looks up and **downloads the latest official Game Ready (DCH) driver

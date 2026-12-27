@@ -1,10 +1,10 @@
 # DriversGet
 
-A tiny Windows system-tray app (C# 5 / .NET Framework 4.8, WinForms) that helps you
-get the latest **official** hardware drivers. Styled after the TrimKit dark theme.
+DriversGet puts shortcuts to hardware vendors' driver tools in the Windows tray. The NVIDIA option can look up and download a Game Ready driver directly. Other buttons open vendor pages or utilities.
 
-It mirrors the "Driver Tools" tab from DriverUpdate-Pro: a 2x2 grid of the four
-main driver sources.
+A successful download only means you received a file. Check the GPU model and Windows version before running the installer. If you have a laptop with manufacturer-specific drivers, check its support page too.
+
+[How to run it](#run) · [How downloads work](#why-only-nvidia-auto-downloads) · [Build from source](#build)
 
 ## Features
 
@@ -74,8 +74,14 @@ build.ps1             csc.exe build script
 - **Dependencies:** Windows, PowerShell, and the .NET Framework 4.8 compiler (`csc.exe`); there are no NuGet packages.
 - **Version:** update `version.txt`.
 - **Build:** run `./build.ps1` in PowerShell from the repository root; it creates `bin\DriversGet.exe`.
-- **Publish manually:** authenticate `gh` with `gh auth login`, then run `gh release create v<VERSION> bin\DriversGet.exe --title "DriversGet <VERSION>" --generate-notes`; alternatively create the tag/release in GitHub and upload the executable. Pushing code does not build or publish a release.
+- **Publish manually:** authenticate `gh` with `gh auth login`, then run `gh release create v<VERSION> bin\DriversGet.exe --title "DriversGet <VERSION>" --generate-notes`; alternatively create the tag/release in GitHub and upload the executable. Check workflow triggers before publishing manually.
 
 ## Code signing policy
 
 Original project code is available under the [MIT license](LICENSE). Third-party components and artwork retain their own terms. See the [Code signing policy](SIGNING.md) for the proposed signing process, privacy information and removal instructions. No application has been submitted by this workflow. Existing downloads have not been signed through this workflow.
+
+## Legal disclaimer
+
+An incorrect driver can stop a device working or prevent Windows from starting. Confirm the device model, driver source and recovery options before installing a driver.
+
+This project is provided as is. To the extent permitted by law, the authors and contributors disclaim warranties and liability for harm arising from its use. This notice does not change any applicable license or limit rights that the law protects.

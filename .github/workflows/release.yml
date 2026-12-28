@@ -64,8 +64,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           Compress-Archive -LiteralPath 'bin\DriversGet.exe','bin\DriversGet.exe.config' -DestinationPath 'bin\DriversGet-net48.zip'
-          $files = @(Get-Item bin\DriversGet.exe,bin\DriversGet-net48.zip | ForEach-Object FullName)
-          if ($files.Count -eq 0) { throw 'No release files produced' }
+          $files = @(Get-Item bin\DriversGet.exe,bin\DriversGet.exe.config,bin\DriversGet-net48.zip | ForEach-Object FullName)
+          if ($files.Count -ne 3) { throw 'Incomplete portable release' }
           $sumsPath = Join-Path (Get-Location) 'SHA256SUMS.txt'
           [IO.File]::WriteAllLines($sumsPath, ($files | ForEach-Object { ((Get-FileHash -Path $_ -Algorithm SHA256).Hash.ToLower()) + '  ' + (Split-Path $_ -Leaf) }))
           $files += $sumsPath

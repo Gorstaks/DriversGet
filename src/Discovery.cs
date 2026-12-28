@@ -81,7 +81,7 @@ namespace DriversGet
             if (hardware.IntelWifi) tasks.Add(Task.Run(() => Safe("Intel Wi-Fi", () => Intel("Wi-Fi", "Intel Wi-Fi driver", "wifi", true))));
             if (hardware.IntelLan) tasks.Add(Task.Run(() => Safe("Intel Ethernet", () => Intel("Ethernet", "Intel Ethernet driver pack", "ethernet", true))));
             if (hardware.IntelBluetooth) tasks.Add(Task.Run(() => Safe("Intel Bluetooth", () => Intel("Bluetooth", "Intel Bluetooth installer", "bluetooth", false))));
-            if (hardware.RealtekDevices().Any()) tasks.Add(Task.Run(() => Safe("Realtek", () => Realtek(hardware))));
+            if (UpdateCatalog.Candidates(hardware).Count != 0) tasks.Add(Task.Run(() => Safe("Update Catalog", () => Catalog(hardware))));
             tasks.Add(Task.Run(() => Safe("Dell", () => Dell())));
             tasks.Add(Task.Run(() => Safe("ASUS", () => Asus())));
             Task.WaitAll(tasks.ToArray());
@@ -197,27 +197,27 @@ namespace DriversGet
             Emit(item);
         }
 
-        private void Realtek(Hardware hardware)
+        private void Catalog(Hardware hardware)
         {
-            foreach (var device in RealtekCatalog.Find(hardware, OnLog))
+            foreach (UpdateCatalog.Device device in UpdateCatalog.Find(hardware, OnLog))
             {
-                List<RealtekCatalog.Offer> offers = device.Value;
-                RealtekCatalog.Offer top = offers[0];
+                List<UpdateCatalog.Offer> offers = device.Offers;
+                UpdateCatalog.Offer top = offers[0];
+                string current = hardware.InstalledVersion(device.Ids[0]);
                 Emit(new DriverItem
                 {
                     Key = "msu|" + top.Id,
-                    Title = top.Title,
-                    Detail = device.Key[0],
+                    Title = current == "missing" ? device.Name : top.Title,
+                    Detail = current == "missing" ? "No driver installed  |  " + top.Title : device.Ids[0],
                     Source = "Microsoft Update Catalog",
-                    Kind = Classify(top.Title + " " + device.Key[0].Replace("HDAUDIO", "audio")),
-                    Current = hardware.InstalledVersion(device.Key[0]),
+                    Kind = Classify(top.Title + " " + device.Name + " " + device.Ids[0].Replace("HDAUDIO", "audio")),
+                    Current = current,
                     Offered = top.Version.ToString(),
                     Checked = true,
-                    Install = log => Tracked(log, track => RealtekCatalog.Install(offers, track))
+                    Install = log => Tracked(log, track => UpdateCatalog.Install(offers, track))
                 });
             }
         }
-
         private void Dell()
         {
             if (!WindowsTarget.Current.ModernDesktop) return;

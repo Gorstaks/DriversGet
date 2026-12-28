@@ -10,11 +10,13 @@ using System.Threading.Tasks;
 
 namespace DriversGet
 {
-    // Realtek's own site needs an agreement or a captcha. Realtek and the board
-    // makers publish the same signed packages to the Microsoft Update Catalog,
-    // matched by each board's hardware IDs, so this works for any manufacturer.
-    // Only the Realtek IDs on this PC are queried, in parallel.
-    internal static class RealtekCatalog
+    // Microsoft Update Catalog lookups for two groups of devices:
+    // - Realtek devices. Realtek's own site needs an agreement or a captcha, but Realtek
+    //   and the board makers publish the same signed packages here, matched by each
+    //   board's hardware IDs, so this works for any manufacturer.
+    // - Devices with no driver at all (code 28), such as Intel Dynamic Tuning components.
+    // Only those IDs are queried, in parallel, so the lookup takes seconds.
+    internal static class UpdateCatalog
     {
         private const string Root = "https://www.catalog.update.microsoft.com/";
 
@@ -63,7 +65,8 @@ namespace DriversGet
                 string title = WebUtility.HtmlDecode(hit.Groups[2].Value.Trim());
                 Version version;
                 if (!target.CatalogMatches(products) || !Cell(row, 3).StartsWith("Drivers") ||
-                    Regex.IsMatch(title, "firmware|bios|extension|storage|raid|preview|beta", RegexOptions.IgnoreCase)
+                    // Storage drivers are never installed automatically: a bad one can stop Windows from booting.
+                    Regex.IsMatch(title, "firmware|bios|extension|storage|raid|scsiadapter|\\bhdc\\b|preview|beta", RegexOptions.IgnoreCase)
                     || !Version.TryParse(Cell(row, 5), out version) || version.Revision < 0
                     || !hardware.Suitable(id, version, false)) continue;
                 offers.Add(new Offer { Id = hit.Groups[1].Value, Title = title, Version = version });
@@ -100,34 +103,66 @@ namespace DriversGet
                 throw new InvalidDataException("CAB extraction failed");
         }
 
-        // One offer list per Realtek device, newest first. Devices that share
-        // the same best package are listed once.
-        internal static List<KeyValuePair<string[], List<Offer>>> Find(Hardware hardware, Action<string> log)
+        internal sealed class Device
         {
-            var result = new List<KeyValuePair<string[], List<Offer>>>();
+            internal string Name;
+            internal string[] Ids;
+            internal List<Offer> Offers;
+        }
+
+        // Realtek devices plus devices that have no driver, each with the IDs worth querying.
+        internal static List<Device> Candidates(Hardware hardware)
+        {
+            var list = new List<Device>();
+            foreach (DeviceRecord record in hardware.Records)
+            {
+                var ids = new List<string>();
+                if (record.Problem == 28)
+                {
+                    ids.AddRange(record.HardwareIds.Take(2));
+                    // Board-specific IDs often have no listing; the plain vendor/device ID usually does.
+                    ids.AddRange(record.CompatibleIds.Where(id => Regex.IsMatch(id, @"^PCI\\VEN_\w{4}&DEV_\w{4}(&REV_\w{2})?$", RegexOptions.IgnoreCase)).Take(2));
+                }
+                foreach (string id in record.HardwareIds)
+                    if (hardware.Queries.Contains(id) && Regex.IsMatch(id, @"(?:VEN_10EC&DEV_|VID_0BDA&PID_)", RegexOptions.IgnoreCase))
+                        ids.Add(id);
+                if (ids.Count != 0)
+                    list.Add(new Device { Name = string.IsNullOrEmpty(record.Name) ? record.InstanceId : record.Name,
+                        Ids = ids.Distinct(StringComparer.OrdinalIgnoreCase).ToArray() });
+            }
+            return list;
+        }
+
+        // Fills Offers (newest first) for each device and returns the devices that have one.
+        // Devices that share the same best package are listed once.
+        internal static List<Device> Find(Hardware hardware, Action<string> log)
+        {
+            var result = new List<Device>();
             var target = WindowsTarget.Current;
             if (target.Product == null || target.Architecture == "Unknown") return result;
             // .NET Framework allows only 2 connections per host by default.
             if (ServicePointManager.DefaultConnectionLimit < 8) ServicePointManager.DefaultConnectionLimit = 8;
-            var devices = hardware.RealtekDevices().ToList();
-            var ids = devices.SelectMany(d => d).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var devices = Candidates(hardware);
+            var ids = devices.SelectMany(d => d.Ids).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var found = new Dictionary<string, List<Offer>>(StringComparer.OrdinalIgnoreCase);
             Parallel.ForEach(ids, new ParallelOptions { MaxDegreeOfParallelism = 6 }, id =>
             {
                 List<Offer> offers;
                 try { offers = Search(id, target, hardware); }
-                catch (Exception ex) { log("Realtek catalog | " + id + " | " + ex.Message); offers = new List<Offer>(); }
+                catch (Exception ex) { log("Update Catalog | " + id + " | " + ex.Message); offers = new List<Offer>(); }
                 lock (found) found[id] = offers;
             });
             var seen = new HashSet<string>();
-            foreach (string[] device in devices)
+            foreach (Device device in devices)
             {
-                var offers = device.SelectMany(id => found.ContainsKey(id) ? found[id] : new List<Offer>())
-                    .Where(o => Regex.IsMatch(o.Title, @"\bRealtek\b", RegexOptions.IgnoreCase))
+                bool realtek = device.Ids.Any(id => Regex.IsMatch(id, @"(?:VEN_10EC&DEV_|VID_0BDA&PID_)", RegexOptions.IgnoreCase));
+                var offers = device.Ids.SelectMany(id => found.ContainsKey(id) ? found[id] : new List<Offer>())
+                    .Where(o => !realtek || Regex.IsMatch(o.Title, @"\bRealtek\b", RegexOptions.IgnoreCase))
                     .GroupBy(o => o.Id).Select(g => g.First())
                     .OrderByDescending(o => o.Version).ToList();
                 if (offers.Count == 0 || !seen.Add(offers[0].Id)) continue;
-                result.Add(new KeyValuePair<string[], List<Offer>>(device, offers));
+                device.Offers = offers;
+                result.Add(device);
             }
             return result;
         }

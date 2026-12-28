@@ -28,7 +28,7 @@ if ($match.Invoke($null,@($mixed,$device,$true))) { throw 'Mixed device fallback
 foreach ($rejected in @($inf.Replace('Net','Firmware'),$inf.Replace('TEST','UNRELATED'),$inf.Replace('3.11','3.9'))) {
     if ($match.Invoke($null,@($rejected,$device,$false))) { throw 'Ineligible INF accepted' }
 }
-$supports = $app.GetType('DriversGet.RealtekCatalog').GetMethod('Supports',40)
+$supports = $app.GetType('DriversGet.UpdateCatalog').GetMethod('Supports',40)
 if ($supports.Invoke($null,@('Windows 11 Client, version 26H1 and later',26100))) { throw 'Future Windows release accepted' }
 if (!$supports.Invoke($null,@('Windows 11 Client, version 24H2 and later',26100))) { throw 'Matching Windows release rejected' }
 Write-Output 'INF and OS checks passed'

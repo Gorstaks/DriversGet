@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Management;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -84,7 +84,7 @@ namespace DriversGet
         internal bool CatalogMatches(string products)
         {
             if (Product == null || !Regex.IsMatch(products, @"\b" + Regex.Escape(Product) + @"(?![\d.]| R2)\b", RegexOptions.IgnoreCase)) return false;
-            if (Product == "Windows 10" || Product == "Windows 11") return RealtekCatalog.Supports(products, Build);
+            if (Product == "Windows 10" || Product == "Windows 11") return UpdateCatalog.Supports(products, Build);
             return true;
         }
 

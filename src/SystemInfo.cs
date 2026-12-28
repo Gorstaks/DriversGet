@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Management;
 
@@ -51,6 +51,15 @@ namespace DriversGet
             }
             catch { }
             return list;
+        }
+
+        internal static string DisplayVersion(string adapter)
+        {
+            using (var query = new ManagementObjectSearcher("SELECT Name, DriverVersion FROM Win32_VideoController"))
+            foreach (ManagementObject row in query.Get())
+                if (string.Equals(adapter, Convert.ToString(row["Name"]), StringComparison.OrdinalIgnoreCase))
+                    return Convert.ToString(row["DriverVersion"]);
+            return null;
         }
 
         public static bool HasNvidiaGpu()

@@ -49,13 +49,22 @@ jobs:
       - name: Build
         shell: powershell
         run: ./build.ps1
+      - name: Check version and run offline tests
+        shell: powershell
+        run: |
+          $expected = (Get-Content version.txt -Raw).Trim() + '.0'
+          if ((Get-Item bin\DriversGet.exe).VersionInfo.ProductVersion -ne $expected) { throw 'Version mismatch' }
+          ./test-versions.ps1
+          $results = ./test-repairs.ps1
+          Write-Host $results[0]
       - name: Publish release
         if: steps.exists.outputs.publish == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $files = @(Get-ChildItem bin\DriversGet.exe -File | ForEach-Object FullName)
+          Compress-Archive -LiteralPath 'bin\DriversGet.exe','bin\DriversGet.exe.config' -DestinationPath 'bin\DriversGet-net48.zip'
+          $files = @(Get-Item bin\DriversGet.exe,bin\DriversGet-net48.zip | ForEach-Object FullName)
           if ($files.Count -eq 0) { throw 'No release files produced' }
           $sumsPath = Join-Path (Get-Location) 'SHA256SUMS.txt'
           [IO.File]::WriteAllLines($sumsPath, ($files | ForEach-Object { ((Get-FileHash -Path $_ -Algorithm SHA256).Hash.ToLower()) + '  ' + (Split-Path $_ -Leaf) }))
@@ -63,5 +72,5 @@ jobs:
           gh release create "v${{ steps.ver.outputs.version }}" @files `
             --title "DriversGet ${{ steps.ver.outputs.version }}" `
             --target ${{ github.sha }} `
-            --generate-notes
+            --notes-file "release-notes/v${{ steps.ver.outputs.version }}.md"
           if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }

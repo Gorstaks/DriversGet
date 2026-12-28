@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Threading;
@@ -214,15 +214,16 @@ namespace DriversGet
             strip.BackColor = Theme.Background;
             strip.Padding = new Padding(20, 2, 20, 2);
 
-            Label note = new Label();
-            note.Text = "For Realtek and other component-level drivers, check your laptop or motherboard manufacturer's support site.";
-            note.Font = Theme.Font(8.5f);
-            note.ForeColor = Theme.TextDim;
-            note.AutoSize = false;
-            note.Dock = DockStyle.Left;
-            note.Width = 560;
-            note.TextAlign = ContentAlignment.MiddleLeft;
-            strip.Controls.Add(note);
+            Button repair = Theme.MakeButton("Gaming and repair...", false);
+            repair.Dock = DockStyle.Left;
+            repair.Width = 180;
+            repair.Click += delegate { using (var dialog = new RepairForm()) dialog.ShowDialog(this); };
+            strip.Controls.Add(repair);
+            Button saveDrivers = Theme.MakeButton("Save Intel / Realtek...", false);
+            saveDrivers.Dock = DockStyle.Left;
+            saveDrivers.Width = 178;
+            saveDrivers.Click += delegate { SavePackages(saveDrivers); };
+            strip.Controls.Add(saveDrivers);
 
             Button linksBtn = Theme.MakeButton("Official Links...", false);
             linksBtn.Width = 130;
@@ -238,6 +239,27 @@ namespace DriversGet
             strip.Controls.Add(settingsBtn);
 
             return strip;
+        }
+
+        private async void SavePackages(Button button)
+        {
+            using (var dialog = new FolderBrowserDialog
+            {
+                Description = "Download only. Save Intel network packages and newer Realtek drivers. Realtek hardware IDs are sent to Microsoft. Ethernet ZIPs can be large."
+            })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                button.Enabled = false;
+                string folder = dialog.SelectedPath;
+                Log("Checking Intel and Realtek packages. Download only.");
+                try
+                {
+                    await System.Threading.Tasks.Task.Run(() => DirectDrivers.DownloadOnly(folder,
+                        message => RunOnUi(() => Log(message))));
+                }
+                catch (Exception ex) { Log("Download check stopped | " + ex.Message); }
+                finally { if (!IsDisposed) button.Enabled = true; }
+            }
         }
 
         private Control BuildProgressArea()

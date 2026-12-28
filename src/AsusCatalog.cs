@@ -1,0 +1,103 @@
+﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Management;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using System.Web.Script.Serialization;
+
+namespace DriversGet
+{
+    internal static class AsusCatalog
+    {
+        public class Package
+        {
+            public string Title { get; set; }
+            public string ReleaseDate { get; set; }
+            public string sha256 { get; set; }
+            public Dictionary<string,string> DownloadUrl { get; set; }
+        }
+        public class Group
+        {
+            public string Name { get; set; }
+            public Package[] Files { get; set; }
+        }
+        public class Catalog
+        {
+            public string Model { get; set; }
+            public Group[] Obj { get; set; }
+        }
+        public class Response { public Catalog Result { get; set; } }
+
+        internal static string Board()
+        {
+            using (var search = new ManagementObjectSearcher("SELECT Manufacturer, Product FROM Win32_BaseBoard"))
+            foreach (ManagementObject row in search.Get())
+                if (Convert.ToString(row["Manufacturer"]).StartsWith("ASUSTeK", StringComparison.OrdinalIgnoreCase))
+                    return Convert.ToString(row["Product"]);
+            return "";
+        }
+
+        private static string Slug(string name)
+        {
+            return Regex.Replace(name.ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
+        }
+
+        internal static List<Package> Find(string model)
+        {
+            var packages = new List<Package>();
+            string slug = Slug(model);
+            string family = new[] { "prime", "tuf-gaming", "proart" }.FirstOrDefault(f => slug.StartsWith(f + "-"));
+            if (family == null) return packages;
+            DriverSources.EnsureTls();
+            using (var client = new WebClient())
+            {
+                client.Encoding = System.Text.Encoding.UTF8;
+                string page = client.DownloadString("https://www.asus.com/motherboards-components/motherboards/"
+                    + family + "/" + slug + "/helpdesk_download?model2Name=" + slug.ToUpperInvariant());
+                string api = Regex.Match(page, @"https://www\.asus\.com/support/webapi/ProductV2/GetPDDrivers\?website=global&model="
+                    + Regex.Escape(slug) + @"&pdhashedid=[a-z0-9]+&pdid=\d+&cpu=&osid=52&siteID=www&sitelang=").Value;
+                if (api.Length == 0) throw new InvalidDataException("ASUS Windows 11 catalog unavailable");
+                var catalog = new JavaScriptSerializer().Deserialize<Response>(client.DownloadString(api)).Result;
+                if (catalog == null || Slug(catalog.Model) != slug) throw new InvalidDataException("ASUS model mismatch");
+                var seen = new HashSet<string>();
+                foreach (Group group in catalog.Obj)
+                {
+                    if (!Regex.IsMatch(group.Name, "^(LAN|Wireless|Chipset|Audio|VGA Drivers|USB|Bluetooth|Thunderbolt)$")) continue;
+                    foreach (Package p in group.Files.OrderByDescending(x => x.ReleaseDate, StringComparer.Ordinal))
+                    {
+                        if (Regex.IsMatch(p.Title, "beta|firmware|bios|raid", RegexOptions.IgnoreCase)) continue;
+                        string key = group.Name;
+                        if (key == "Chipset")
+                        {
+                            string part = Regex.Match(p.Title, "NPU|platform monitoring|management engine|innovation platform|HID event|serial ?IO|chipset|Gaussian", RegexOptions.IgnoreCase).Value;
+                            if (part == "") continue;
+                            key += part.Replace(" ", "").ToLowerInvariant();
+                        }
+                        if (!seen.Add(key)) continue;
+                        if (!Regex.IsMatch(p.sha256 ?? "", "^[a-fA-F0-9]{64}$") || p.DownloadUrl == null ||
+                            !p.DownloadUrl.ContainsKey("Global") || !Regex.IsMatch(p.DownloadUrl["Global"] ?? "",
+                            @"^/pub/ASUS/mb/[\w./()+ -]+\.zip$", RegexOptions.IgnoreCase)) continue;
+                        packages.Add(p);
+                    }
+                }
+            }
+            return packages;
+        }
+
+        internal static void Fetch(Package p, string root)
+        {
+            string zip = Path.Combine(root, "package.zip");
+            using (var client = new WebClient())
+                client.DownloadFile("https://dlcdnets.asus.com" + p.DownloadUrl["Global"], zip);
+            using (var hash = SHA256.Create())
+            using (var stream = File.OpenRead(zip))
+                if (!string.Equals(BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", ""), p.sha256,
+                    StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("ASUS checksum mismatch");
+            ZipFile.ExtractToDirectory(zip, Path.Combine(root, "drivers"));
+        }
+    }
+}

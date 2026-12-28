@@ -8,15 +8,19 @@ The proposed publisher credit after acceptance is “Free code signing provided 
 
 The proposed author, reviewer of outside contributions and release approver is the repository owner [Gorstaks](https://github.com/Gorstaks). Confirm these roles and enforce MFA for all project members on GitHub and SignPath before applying. Review all outside contributions, build scripts and workflow changes. A trusted approver must inspect the exact commit, build provenance and signing request for each release.
 
-The only proposed target is **DriversGet.exe** (product DriversGet, version 0.0.1.0) built by [the Windows workflow](.github/workflows/signpath.yml). Do not submit third-party binaries, existing releases or local builds. Confirm source ownership, dependency licenses and the [Foundation conditions](https://signpath.org/terms) before requesting access.
+The only proposed target is **DriversGet.exe** (product DriversGet, version 0.0.2.0) built by [the Windows workflow](.github/workflows/signpath.yml). Do not submit third-party binaries, existing releases or local builds. Confirm source ownership, dependency licenses and the [Foundation conditions](https://signpath.org/terms) before requesting access.
 
 ## Privacy and system changes
 
 NVIDIA driver checks can send hardware and OS selection details to [NVIDIA](https://www.nvidia.com/en-us/about-nvidia/privacy-policy/). Vendor links open third-party sites, including AMD, Intel and Microsoft. They receive normal browser request metadata. Review scheduling and download settings before enabling periodic checks.
 
+Hardware scans use local Windows device information. Manufacturer lookups may send product names and Windows versions to vendors. Microsoft Update Catalog queries include hardware IDs. Optional Snappy acquisition uses BitTorrent, which exposes the connection IP address to peers and may upload data. DriversGet downloads checksum-pinned archive and torrent tools on demand.
+
+Driver installation, runtime setup and cleanup require explicit action. The repair preview is read-only. Applying selected repairs can install Microsoft runtimes, remove backed-up driver packages or change the display mode. See the [repair guide](README.md#gaming-and-repair).
+
 ## Removal
 
-Exit the tray app and delete DriversGet.exe and its configuration. Drivers installed separately remain under Windows device management.
+Exit the tray app and delete DriversGet.exe and its configuration. Installed drivers and runtimes remain under Windows management. Review downloaded files and settings in %APPDATA%\DriversGet. Keep any needed driver backups in %LOCALAPPDATA%\DriversGet\DriverBackups.
 
 ## Maintainer checklist
 

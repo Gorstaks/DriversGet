@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Threading;
 using System.Windows.Forms;
@@ -10,8 +10,22 @@ namespace DriversGet
         private static Mutex _singleInstance;
 
         [STAThread]
-        private static void Main()
+        private static void Main(string[] args)
         {
+            if (args.Length == 1 && args[0] == "--repair")
+            {
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                Application.Run(new RepairForm());
+                return;
+            }
+            if (args.Length == 1 && args[0] == "--drivers")
+            {
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                Application.Run(new CatalogForm());
+                return;
+            }
             bool createdNew;
             _singleInstance = new Mutex(true, "DriversGet_SingleInstance_Mutex", out createdNew);
             if (!createdNew)

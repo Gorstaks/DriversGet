@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
@@ -9,6 +9,9 @@ namespace DriversGet
     public class CatalogDriver
     {
         public string Title;
+        public bool Recommended;
+        public string SkipReason;
+        public string HardwareId;
         public string DriverVersion;
         public string DriverModel;
         public string DriverProvider;
@@ -71,12 +74,17 @@ namespace DriversGet
                 const string criteria = "IsInstalled=0 and Type='Driver' and IsHidden=0";
 
                 object searchResult = Invoke(searcher, "Search", criteria);
+                int code = Convert.ToInt32(GetProp(searchResult, "ResultCode"));
+                if (code != 2 && code != 3)
+                    throw new InvalidOperationException("Windows Update search failed with result " + code);
+                if (code == 3) result.Error = "Partial Windows Update scan. Some results may be missing.";
                 object updates = GetProp(searchResult, "Updates");
                 int count = (int)GetProp(updates, "Count");
 
                 for (int i = 0; i < count; i++)
                 {
-                    object update = Invoke(updates, "get_Item", i);
+                    object update = updates.GetType().InvokeMember("Item", BindingFlags.GetProperty,
+                        null, updates, new object[] { i });
                     CatalogDriver d = ReadDriver(update);
                     if (d != null)
                         result.Drivers.Add(d);
@@ -92,40 +100,55 @@ namespace DriversGet
             }
         }
 
-        // Downloads a single driver update's payload into the WUA cache and
-        // returns a human-readable status. (Install needs elevation and is
-        // intentionally left to the user, matching the rest of the app.)
-        public static string DownloadDriver(CatalogDriver driver)
+        private static void CheckResult(object result)
         {
-            if (driver == null || driver.UpdateComObject == null)
-                return "No update selected.";
-
-            object session = null;
-            try
-            {
-                Type sessionType = Type.GetTypeFromProgID("Microsoft.Update.Session");
-                session = Activator.CreateInstance(sessionType);
-
-                // Build an UpdateCollection containing just this update.
-                Type collType = Type.GetTypeFromProgID("Microsoft.Update.UpdateColl");
-                object coll = Activator.CreateInstance(collType);
-                Invoke(coll, "Add", driver.UpdateComObject);
-
-                object downloader = Invoke(session, "CreateUpdateDownloader");
-                SetProp(downloader, "Updates", coll);
-                Invoke(downloader, "Download");
-
-                bool isDownloaded = (bool)GetProp(driver.UpdateComObject, "IsDownloaded");
-                return isDownloaded
-                    ? "Downloaded to the Windows Update cache. Install it from Device Manager > Update driver, or let Windows apply it."
-                    : "Download finished but the update does not report as downloaded.";
-            }
-            catch (Exception ex)
-            {
-                return "Download failed: " + Flatten(ex);
-            }
+            if (Convert.ToInt32(GetProp(result, "ResultCode")) != 2)
+                throw new InvalidOperationException(string.Format("Windows Update result {0} (0x{1:X8})",
+                    GetProp(result, "ResultCode"), GetProp(result, "HResult")));
         }
 
+        public static string DownloadDriver(CatalogDriver driver)
+        {
+            bool reboot;
+            return Apply(driver, false, out reboot);
+        }
+
+        internal static string Apply(CatalogDriver driver, bool install, out bool reboot)
+        {
+            reboot = false;
+            string stage = "Download";
+            try
+            {
+                if (install && driver.SkipReason != null) return driver.SkipReason;
+                object session = Activator.CreateInstance(Type.GetTypeFromProgID("Microsoft.Update.Session"));
+                object coll = Activator.CreateInstance(Type.GetTypeFromProgID("Microsoft.Update.UpdateColl"));
+                Invoke(coll, "Add", driver.UpdateComObject);
+                if (!(bool)GetProp(driver.UpdateComObject, "IsDownloaded"))
+                {
+                    object downloader = Invoke(session, "CreateUpdateDownloader");
+                    SetProp(downloader, "Updates", coll);
+                    CheckResult(Invoke(Invoke(downloader, "Download"), "GetUpdateResult", 0));
+                    if (!(bool)GetProp(driver.UpdateComObject, "IsDownloaded"))
+                        return "Download incomplete";
+                }
+                if (!install) return "Downloaded to the Windows Update cache";
+                stage = "Installation";
+                object installer = Invoke(session, "CreateUpdateInstaller");
+                if ((bool)GetProp(installer, "RebootRequiredBeforeInstallation"))
+                {
+                    reboot = true;
+                    return "Pending restart - skipped";
+                }
+                SetProp(installer, "Updates", coll);
+                SetProp(installer, "AllowSourcePrompts", false);
+                SetProp(installer, "ForceQuiet", true);
+                object result = Invoke(installer, "Install");
+                reboot = (bool)GetProp(result, "RebootRequired");
+                CheckResult(Invoke(result, "GetUpdateResult", 0));
+                return "Installed";
+            }
+            catch (Exception ex) { return stage + " failed - " + Flatten(ex); }
+        }
         private static CatalogDriver ReadDriver(object update)
         {
             try
@@ -133,10 +156,20 @@ namespace DriversGet
                 CatalogDriver d = new CatalogDriver();
                 d.UpdateComObject = update;
                 d.Title = AsString(GetProp(update, "Title"));
+                d.Recommended = object.Equals(TryProp(update, "AutoSelectOnWebSites"), true)
+                    && !object.Equals(TryProp(update, "BrowseOnly"), true);
+                if (!object.Equals(TryProp(update, "EulaAccepted"), true))
+                    d.SkipReason = "License review required";
+                else if (!object.Equals(TryProp(TryProp(update, "InstallationBehavior"), "CanRequestUserInput"), false))
+                    d.SkipReason = "Manual installation required";
+                else if (d.Title.IndexOf("firmware", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    string.Equals(TryStringProp(update, "DriverClass"), "Firmware", StringComparison.OrdinalIgnoreCase))
+                    d.SkipReason = "Review firmware separately";
 
                 // Driver-specific fields live on the IWindowsDriverUpdate face,
                 // but late-bound property access works on the same object.
                 d.DriverVersion = TryStringProp(update, "DriverVerVersion");
+                d.HardwareId = TryStringProp(update, "DriverHardwareID");
                 d.DriverModel = TryStringProp(update, "DriverModel");
                 d.DriverProvider = TryStringProp(update, "DriverProvider");
 

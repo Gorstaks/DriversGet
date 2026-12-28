@@ -2,7 +2,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 
 [assembly: AssemblyTitle("DriversGet")]
-[assembly: AssemblyDescription("Tiny tray app to find and download official hardware drivers.")]
+[assembly: AssemblyDescription("Windows driver manager and gaming runtime repair utility.")]
 [assembly: AssemblyConfiguration("")]
 [assembly: AssemblyCompany("DriversGet")]
 [assembly: AssemblyProduct("DriversGet")]
@@ -11,5 +11,6 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyCulture("")]
 [assembly: ComVisible(false)]
 [assembly: Guid("c0a1e2d3-4b5f-6a7c-8d9e-0f1a2b3c4d5e")]
-[assembly: AssemblyVersion("0.0.1.0")]
-[assembly: AssemblyFileVersion("0.0.1.0")]
+[assembly: AssemblyVersion("0.0.2.0")]
+[assembly: AssemblyFileVersion("0.0.2.0")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]

@@ -42,7 +42,7 @@ jobs:
           $exe = Get-Item -LiteralPath 'bin/DriversGet.exe'
           $info = $exe.VersionInfo
           $version = $info.ProductVersion
-          if ($info.ProductName -cne 'DriversGet' -or $version -cne '0.0.1.0') {
+          if ($info.ProductName -cne 'DriversGet' -or $version -cne '0.0.2.0') {
             throw "Unexpected metadata $($info.ProductName) $version. Review product and version before signing."
           }
           if ((Get-AuthenticodeSignature $exe.FullName).Status -ne 'NotSigned') { throw 'Expected an unsigned input' }

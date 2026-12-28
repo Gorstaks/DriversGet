@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
@@ -68,7 +68,7 @@ namespace DriversGet
                 case Vendor.Nvidia: return "NVIDIA Driver Package";
                 case Vendor.Amd: return "AMD Software: Adrenalin";
                 case Vendor.Intel: return "Intel Driver & Support Assistant";
-                case Vendor.MicrosoftCatalog: return "Microsoft Driver Catalog";
+                case Vendor.MicrosoftCatalog: return "All devices";
                 default: return v.ToString();
             }
         }
@@ -81,7 +81,7 @@ namespace DriversGet
                 case Vendor.Nvidia: return "GeForce / RTX / GTX dedicated GPUs";
                 case Vendor.Amd: return "Radeon / APU / Ryzen";
                 case Vendor.Intel: return "Intel CPUs / Graphics / Wi-Fi";
-                case Vendor.MicrosoftCatalog: return "Chipset / Audio / Network / misc";
+                case Vendor.MicrosoftCatalog: return "Windows Update";
                 default: return "";
             }
         }
@@ -102,9 +102,7 @@ namespace DriversGet
                     return "Scans for outdated Intel drivers (graphics, chipset, Wi-Fi, " +
                            "Bluetooth, Ethernet) and downloads updates automatically.";
                 case Vendor.MicrosoftCatalog:
-                    return "Queries the Microsoft Update driver catalog directly for drivers " +
-                           "matching this PC's hardware, then downloads them. No browser or " +
-                           "Settings app needed.";
+                    return "Scan connected hardware and install matching drivers from manufacturers and Windows Update.";
                 default: return "";
             }
         }
@@ -117,7 +115,7 @@ namespace DriversGet
                 case Vendor.Nvidia: return "Download NVIDIA Driver";
                 case Vendor.Amd: return "Get AMD Software";
                 case Vendor.Intel: return "Get Intel DSA";
-                case Vendor.MicrosoftCatalog: return "Search Driver Catalog";
+                case Vendor.MicrosoftCatalog: return "Scan hardware";
                 default: return "Open";
             }
         }
@@ -146,43 +144,79 @@ namespace DriversGet
 
         // --- NVIDIA ---------------------------------------------------------
 
-        // NVIDIA driver lookup. Defaults target modern GeForce desktop GPUs on
-        // Windows 10/11 64-bit (DCH). These IDs match NVIDIA's own form values:
-        //   psid = product series, pfid = product family, osID = OS id.
+        private static System.Xml.XmlNodeList Lookup(int type, int parent)
+        {
+            var doc = new System.Xml.XmlDocument { XmlResolver = null };
+            doc.LoadXml(HttpGetString("https://www.nvidia.com/Download/API/lookupValueSearch.aspx?TypeID="
+                + type + "&ParentID=" + parent));
+            return doc.SelectNodes("//LookupValue");
+        }
+
+        internal static string GeForceQuery(string name, string os)
+        {
+            string model = Regex.Replace(name.Trim(), @"^NVIDIA\s+", "", RegexOptions.IgnoreCase);
+            Match match = Regex.Match(model, @"^GeForce RTX (\d{2})\d{2}\b", RegexOptions.IgnoreCase);
+            if (!match.Success || !Regex.IsMatch(os, @"Windows (10|11)\b")) return null;
+            string series = "GeForce RTX " + match.Groups[1].Value + " Series";
+            if (model.IndexOf("Laptop", StringComparison.OrdinalIgnoreCase) >= 0)
+                series += " (Notebooks)";
+            foreach (System.Xml.XmlNode row in Lookup(2, 1))
+            {
+                if (row["Name"].InnerText != series) continue;
+                int id = int.Parse(row["Value"].InnerText);
+                foreach (System.Xml.XmlNode gpu in Lookup(3, id))
+                {
+                    string label = Regex.Replace(gpu["Name"].InnerText, @"^NVIDIA\s+", "");
+                    if (model.Equals(label, StringComparison.OrdinalIgnoreCase))
+                        return "&psid=" + id + "&pfid=" + int.Parse(gpu["Value"].InnerText)
+                            + "&osID=" + (os.Contains("Windows 11") ? "135" : "57");
+                }
+            }
+            return null;
+        }
+
+        internal static bool IsNewerGeForce(string installed, string offered)
+        {
+            Version current, next;
+            if (!Version.TryParse(installed, out current) || current.Revision < 0 ||
+                current.Revision > 9999 || !Version.TryParse(offered, out next)) return false;
+            // Windows 32.0.15.6094 corresponds to NVIDIA 560.94.
+            int digits = (current.Build % 10) * 10000 + current.Revision;
+            return next > new Version(digits / 100, digits % 100);
+        }
+
         private static DriverInfo GetLatestNvidia()
         {
-            DriverInfo info = new DriverInfo
-            {
-                Vendor = Vendor.Nvidia,
-                DirectDownloadSupported = true
-            };
-
-            // GeForce RTX 40 Series (desktop) on Windows 11 64-bit DCH.
-            // osID 57 covers Windows 10/11 64-bit for the lookup service.
-            // These are a sensible default; the official site covers exact SKUs.
-            const string url =
-                "https://gfwsl.geforce.com/services_toolkit/services/com/nvidia/services/" +
-                "AjaxDriverService.php?func=DriverManualLookup" +
-                "&psid=129" +   // GeForce RTX 40 Series
-                "&pfid=985" +   // GeForce RTX 4090
-                "&osID=57" +    // Windows 11 64-bit
-                "&languageCode=1033" +
-                "&beta=0" +
-                "&isWHQL=1" +
-                "&dltype=-1" +
-                "&dch=1" +
-                "&sort1=0" +
-                "&numberOfResults=1";
-
+            DriverInfo info = new DriverInfo { Vendor = Vendor.Nvidia, DirectDownloadSupported = true };
             try
             {
+                string query = null;
+                string adapter = null;
+                foreach (string gpu in SystemInfo.VideoControllers())
+                {
+                    if (gpu.IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    if (query != null) throw new InvalidOperationException("Multiple NVIDIA adapters");
+                    adapter = gpu;
+                    if (!WindowsTarget.Current.ModernDesktop) break;
+                    query = GeForceQuery(gpu, WindowsTarget.Current.Product);
+                    if (query == null) break;
+                }
+                if (query == null || !SystemInfo.Is64BitOs || Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE") != "AMD64")
+                    throw new InvalidOperationException("No exact supported GeForce RTX match");
+                string url = "https://gfwsl.geforce.com/services_toolkit/services/com/nvidia/services/" +
+                    "AjaxDriverService.php?func=DriverManualLookup" + query +
+                    "&languageCode=1033&beta=0&isWHQL=1&dltype=-1&dch=1&sort1=0&numberOfResults=1";
                 string json = HttpGetString(url);
                 string version = ExtractJsonString(json, "Version");
                 string download = ExtractJsonString(json, "DownloadURL");
 
-                if (!string.IsNullOrEmpty(download))
+                Uri package;
+                if (Uri.TryCreate(download, UriKind.Absolute, out package) && package.Scheme == "https"
+                    && package.Host.EndsWith(".nvidia.com", StringComparison.OrdinalIgnoreCase))
                 {
-                    info.Version = version ?? "";
+                    if (!IsNewerGeForce(SystemInfo.DisplayVersion(adapter), version))
+                        throw new InvalidOperationException("No verified newer driver for " + adapter);
+                    info.Version = version;
                     info.DownloadUrl = download;
                     info.Note = string.IsNullOrEmpty(version)
                         ? "Latest NVIDIA Game Ready driver found."
@@ -204,7 +238,7 @@ namespace DriversGet
 
         // --- Helpers --------------------------------------------------------
 
-        private static string HttpGetString(string url)
+        internal static string HttpGetString(string url)
         {
             EnsureTls();
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
@@ -214,7 +248,7 @@ namespace DriversGet
             req.UserAgent =
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/120.0 Safari/537.36 DriversGet/1.0";
-            req.Accept = "application/json, text/plain, */*";
+            req.Accept = "text/html, application/json, application/xml, */*";
 
             using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
             using (Stream s = resp.GetResponseStream())

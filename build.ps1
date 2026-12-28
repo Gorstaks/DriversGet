@@ -28,26 +28,50 @@ if (-not (Test-Path $outDir)) {
 $sources = Get-ChildItem -Path $srcDir -Recurse -Filter *.cs | ForEach-Object { $_.FullName }
 Write-Host "Compiling $($sources.Count) source file(s)..."
 
-# Reference assemblies available in the .NET 4.8 reference/runtime set.
+# Compile against the 4.8 API even on developer machines running 4.8.1.
+$refDir = Join-Path ${env:ProgramFiles(x86)} 'Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'
+if (!(Test-Path (Join-Path $refDir 'mscorlib.dll'))) {
+    $package = Join-Path $outDir 'net48.nupkg'
+    if (!(Test-Path $package)) {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $url = 'https://api.nuget.org/v3-flatcontainer/microsoft.netframework.referenceassemblies.net48/1.0.3/microsoft.netframework.referenceassemblies.net48.1.0.3.nupkg'
+        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $package
+    }
+    if ((Get-FileHash $package -Algorithm SHA256).Hash -ne '8A7E348538E7EB91351696911689F49E3D4F63F8BAB517432BBE159B8B1104A2') {
+        throw 'Unexpected .NET Framework 4.8 reference package checksum.'
+    }
+    $cache = Join-Path $outDir 'net48-1.0.3'
+    if (!(Test-Path $cache)) {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($package, $cache)
+    }
+    $refDir = Join-Path $cache 'build\.NETFramework\v4.8'
+}
+Write-Host "Using .NET Framework 4.8 reference assemblies: $refDir"
 $refs = @(
+    "mscorlib.dll",
     "System.dll",
     "System.Core.dll",
     "System.Drawing.dll",
     "System.Windows.Forms.dll",
     "System.Management.dll",
     "System.Xml.dll",
+    "System.Web.Extensions.dll",
+    "System.IO.Compression.FileSystem.dll",
     "System.Configuration.dll"
 )
 
 $cscArgs = @(
     "/nologo",
+    "/noconfig",
+    "/nostdlib+",
     "/target:winexe",
     "/langversion:5",
     "/platform:anycpu",
     "/optimize+",
     "/out:`"$exePath`""
 )
-foreach ($r in $refs) { $cscArgs += "/reference:$r" }
+foreach ($r in $refs) { $cscArgs += ('/reference:"{0}"' -f (Join-Path $refDir $r)) }
 foreach ($s in $sources) { $cscArgs += "`"$s`"" }
 
 & $csc $cscArgs

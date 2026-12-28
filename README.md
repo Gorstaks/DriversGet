@@ -145,7 +145,7 @@ build.ps1             csc.exe build script
 ## Release and build dependencies
 
 - **Dependencies:** Windows, PowerShell, and the .NET Framework 4.8 compiler (`csc.exe`); the build uses the 4.8 targeting pack or restores checksum-pinned Microsoft.NETFramework.ReferenceAssemblies.net48 1.0.3 from NuGet into bin. This package is only needed to compile.
-- Keep `version.txt`, the assembly and file versions, the SignPath metadata check and signing policy in sync.
+- Keep `version.txt`, the assembly and file versions, the SignPath metadata check, `.github/signpath/artifact.xml` and signing policy in sync.
 - Add a release note under `release-notes/v<VERSION>.md`. The release workflow builds on Windows, runs offline checks, and publishes the EXE, portable ZIP and SHA-256 checksums for new versions on the default branch. Existing releases are preserved.
 
 ## Code signing policy

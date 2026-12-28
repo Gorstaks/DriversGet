@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Threading;
 using System.Windows.Forms;
@@ -23,7 +23,7 @@ namespace DriversGet
             {
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new CatalogForm());
+                Application.Run(new MainForm(AppSettings.Load()));
                 return;
             }
             bool createdNew;

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Principal;
@@ -83,6 +83,8 @@ namespace DriversGet
         internal RepairForm()
         {
             Text = "DriversGet | Gaming and repair";
+            AutoScaleDimensions = new SizeF(96f, 96f);
+            AutoScaleMode = AutoScaleMode.Dpi;
             ClientSize = new Size(820, 600);
             MinimumSize = new Size(780, 460);
             StartPosition = FormStartPosition.CenterParent;
@@ -101,7 +103,6 @@ namespace DriversGet
             {
                 apply.Enabled = !admin || choices.CheckedItems.Count + (e.NewValue == CheckState.Checked ? 1 : -1) > 0;
             };
-            Add("Driver scan", () => { using (var dialog = new CatalogForm()) dialog.ShowDialog(this); });
             Add("More tools...", Tools);
             actions.Height = 48;
             FormClosing += (s,e) => { if (busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };

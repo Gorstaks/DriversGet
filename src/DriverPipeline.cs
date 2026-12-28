@@ -173,12 +173,6 @@ namespace DriversGet
             try { if (Manufacturer(log)) return true; }
             catch (Exception ex) { log("Manufacturer lookup failed | " + ex.Message); }
             Inventory().ProtectChanges(before);
-            try { if (DeviceCatalog.Realtek(Inventory(), null, log)) return true; }
-            catch (Exception ex) { log("Realtek lookup failed | " + ex.Message); }
-            Inventory().ProtectChanges(before);
-            try { if (DeviceCatalog.Update(log)) return true; }
-            catch (Exception ex) { log("Hardware catalog check failed | " + ex.Message); }
-            Inventory().ProtectChanges(before);
             log("Refreshing Windows Update offers...");
             var result = WindowsDriverCatalog.SearchDrivers();
             if (result.Error != null) log(result.Error);

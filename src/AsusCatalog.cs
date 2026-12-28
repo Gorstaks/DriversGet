@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -34,10 +34,14 @@ namespace DriversGet
 
         internal static string Board()
         {
-            using (var search = new ManagementObjectSearcher("SELECT Manufacturer, Product FROM Win32_BaseBoard"))
-            foreach (ManagementObject row in search.Get())
-                if (Convert.ToString(row["Manufacturer"]).StartsWith("ASUSTeK", StringComparison.OrdinalIgnoreCase))
-                    return Convert.ToString(row["Product"]);
+            // Same data as Win32_BaseBoard, read from the registry without starting WMI.
+            using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS"))
+            {
+                if (key == null) return "";
+                string maker = Convert.ToString(key.GetValue("BaseBoardManufacturer"));
+                if (maker.StartsWith("ASUSTeK", StringComparison.OrdinalIgnoreCase))
+                    return Convert.ToString(key.GetValue("BaseBoardProduct"));
+            }
             return "";
         }
 

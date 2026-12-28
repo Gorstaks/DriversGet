@@ -12,6 +12,8 @@ namespace DriversGet
         public int CheckIntervalHours { get; set; }
         public bool CheckOnStartup { get; set; }
         public bool StartMinimized { get; set; }
+        // Windows Update is the slowest source. When off, only manufacturer sources are checked.
+        public bool UseWindowsUpdate { get; set; }
         // Last NVIDIA driver version we told the user about (to avoid repeat nagging).
         public string LastSeenNvidiaVersion { get; set; }
 
@@ -21,6 +23,7 @@ namespace DriversGet
             CheckIntervalHours = 24;
             CheckOnStartup = true;
             StartMinimized = false;
+            UseWindowsUpdate = true;
             LastSeenNvidiaVersion = "";
         }
 
@@ -80,6 +83,9 @@ namespace DriversGet
                         case "StartMinimized":
                             s.StartMinimized = ParseBool(val, false);
                             break;
+                        case "UseWindowsUpdate":
+                            s.UseWindowsUpdate = ParseBool(val, true);
+                            break;
                         case "LastSeenNvidiaVersion":
                             s.LastSeenNvidiaVersion = val;
                             break;
@@ -103,6 +109,7 @@ namespace DriversGet
                 sb.AppendLine("CheckIntervalHours=" + CheckIntervalHours);
                 sb.AppendLine("CheckOnStartup=" + (CheckOnStartup ? "true" : "false"));
                 sb.AppendLine("StartMinimized=" + (StartMinimized ? "true" : "false"));
+                sb.AppendLine("UseWindowsUpdate=" + (UseWindowsUpdate ? "true" : "false"));
                 sb.AppendLine("LastSeenNvidiaVersion=" + (LastSeenNvidiaVersion ?? ""));
                 File.WriteAllText(ConfigPath(), sb.ToString());
             }

@@ -125,7 +125,6 @@ namespace DriversGet
                     catch (Exception ex) { log("Intel " + type + " | " + ex.Message); }
                 }
             }
-            DeviceCatalog.Realtek(hardware, destination, log);
             log("Download check finished. Nothing installed.");
         }
 

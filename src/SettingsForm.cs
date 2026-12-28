@@ -12,6 +12,7 @@ namespace DriversGet
         private NumericUpDown _interval;
         private CheckBox _checkStartup;
         private CheckBox _startMin;
+        private CheckBox _useWu;
 
         public SettingsForm(AppSettings settings)
         {
@@ -21,12 +22,14 @@ namespace DriversGet
 
         private void BuildUi()
         {
+            AutoScaleDimensions = new SizeF(96f, 96f);
+            AutoScaleMode = AutoScaleMode.Dpi;
             Text = "DriversGet - Settings";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(560, 240);
+            ClientSize = new Size(560, 270);
             BackColor = Theme.Background;
             ForeColor = Theme.Text;
             Font = Theme.Font(9.5f);
@@ -75,8 +78,11 @@ namespace DriversGet
             _startMin = NewCheck("Start minimized to tray", 16, 144, _settings.StartMinimized);
             Controls.Add(_startMin);
 
+            _useWu = NewCheck("Also check Windows Update (slower)", 16, 170, _settings.UseWindowsUpdate);
+            Controls.Add(_useWu);
+
             Button ok = Theme.MakeButton("Save", true);
-            ok.Location = new Point(336, 192);
+            ok.Location = new Point(336, 222);
             ok.Width = 100;
             ok.Click += delegate
             {
@@ -84,13 +90,14 @@ namespace DriversGet
                 _settings.CheckIntervalHours = (int)_interval.Value;
                 _settings.CheckOnStartup = _checkStartup.Checked;
                 _settings.StartMinimized = _startMin.Checked;
+                _settings.UseWindowsUpdate = _useWu.Checked;
                 DialogResult = DialogResult.OK;
                 Close();
             };
             Controls.Add(ok);
 
             Button cancel = Theme.MakeButton("Cancel", false);
-            cancel.Location = new Point(446, 192);
+            cancel.Location = new Point(446, 222);
             cancel.Width = 96;
             cancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
             Controls.Add(cancel);

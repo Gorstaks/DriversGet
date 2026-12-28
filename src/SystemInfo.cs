@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Management;
 
@@ -38,16 +38,11 @@ namespace DriversGet
             List<string> list = new List<string>();
             try
             {
-                using (ManagementObjectSearcher s = new ManagementObjectSearcher(
-                    "SELECT Name FROM Win32_VideoController"))
-                {
-                    foreach (ManagementObject mo in s.Get())
-                    {
-                        object name = mo["Name"];
-                        if (name != null)
-                            list.Add(name.ToString().Trim());
-                    }
-                }
+                foreach (DeviceRecord device in DeviceEnumerator.Present())
+                    if (string.Equals(device.Class, "Display", StringComparison.OrdinalIgnoreCase)
+                        && device.InstanceId.StartsWith("PCI\\", StringComparison.OrdinalIgnoreCase)
+                        && !string.IsNullOrEmpty(device.Name))
+                        list.Add(device.Name.Trim());
             }
             catch { }
             return list;
@@ -55,10 +50,10 @@ namespace DriversGet
 
         internal static string DisplayVersion(string adapter)
         {
-            using (var query = new ManagementObjectSearcher("SELECT Name, DriverVersion FROM Win32_VideoController"))
-            foreach (ManagementObject row in query.Get())
-                if (string.Equals(adapter, Convert.ToString(row["Name"]), StringComparison.OrdinalIgnoreCase))
-                    return Convert.ToString(row["DriverVersion"]);
+            foreach (DeviceRecord device in DeviceEnumerator.Present())
+                if (string.Equals(device.Class, "Display", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(adapter, device.Name, StringComparison.OrdinalIgnoreCase))
+                    return device.Version;
             return null;
         }
 

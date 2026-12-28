@@ -2,12 +2,14 @@
 # Uses the .NET Framework C# compiler (csc.exe) directly since no MSBuild /
 # Visual Studio / dotnet CLI is available on this machine.
 
+param([string]$OutDir)
 $ErrorActionPreference = "Stop"
 
 $root    = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $srcDir  = Join-Path $root "src"
-$outDir  = Join-Path $root "bin"
+$outDir  = if ($OutDir) { $OutDir } else { Join-Path $root "bin" }
 $exePath = Join-Path $outDir "DriversGet.exe"
+$manifest = Join-Path $srcDir "app.manifest"
 
 # Locate csc.exe (prefer 64-bit framework compiler).
 $cscCandidates = @(
@@ -69,6 +71,7 @@ $cscArgs = @(
     "/langversion:5",
     "/platform:anycpu",
     "/optimize+",
+    "/win32manifest:`"$manifest`"",
     "/out:`"$exePath`""
 )
 foreach ($r in $refs) { $cscArgs += ('/reference:"{0}"' -f (Join-Path $refDir $r)) }

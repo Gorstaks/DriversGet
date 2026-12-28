@@ -51,6 +51,19 @@ namespace DriversGet
         [DllImport("kernel32.dll")]
         private static extern void GetNativeSystemInfo(IntPtr data);
 
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct OsVersion
+        {
+            public int Size, Major, Minor, Build, Platform;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Csd;
+            public ushort ServicePackMajor, ServicePackMinor, SuiteMask;
+            public byte ProductType, Reserved;
+        }
+
+        [DllImport("ntdll.dll")]
+        private static extern int RtlGetVersion(ref OsVersion version);
+
+        // RtlGetVersion avoids a WMI round trip (several hundred ms on first use).
         private static WindowsTarget Detect()
         {
             IntPtr data = Marshal.AllocHGlobal(64);
@@ -59,20 +72,13 @@ namespace DriversGet
                 GetNativeSystemInfo(data);
                 int arch = Marshal.ReadInt16(data);
                 string name = arch == 9 ? "AMD64" : arch == 0 ? "X86" : arch == 12 ? "ARM64" : "Unknown";
-                using (var query = new ManagementObjectSearcher("SELECT BuildNumber, ProductType FROM Win32_OperatingSystem"))
-                foreach (ManagementObject row in query.Get())
-                    return new WindowsTarget(Convert.ToInt32(row["BuildNumber"]), Convert.ToInt32(row["ProductType"]), name);
+                var version = new OsVersion { Size = Marshal.SizeOf(typeof(OsVersion)) };
+                if (RtlGetVersion(ref version) == 0)
+                    return new WindowsTarget(version.Build, version.ProductType, name);
             }
             catch (Exception) { }
             finally { Marshal.FreeHGlobal(data); }
             return new WindowsTarget(0, 0, "Unknown");
-        }
-
-        internal bool CatalogMatches(string products)
-        {
-            if (Product == null || !Regex.IsMatch(products, @"\b" + Regex.Escape(Product) + @"(?![\d.]| R2)\b", RegexOptions.IgnoreCase)) return false;
-            if (Product == "Windows 10" || Product == "Windows 11") return DeviceCatalog.Supports(products, Build);
-            return true;
         }
 
         // Server packages from outside the Microsoft catalog need an explicit

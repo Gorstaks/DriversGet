@@ -4,7 +4,7 @@ DriversGet scans Windows hardware, checks for driver packages and can install ma
 
 **[Download the portable ZIP](https://github.com/Gorstaks/DriversGet/releases/latest/download/DriversGet-net48.zip)** · [Driver scan](#hardware-scan-and-driver-installation) · [Gaming and repair](#gaming-and-repair) · [Build](#build)
 
-Extract both files into one folder and run **DriversGet.exe**. Choose **Gaming and repair** for a read-only preview or **Save Intel / Realtek** for downloads without installation. **Auto update** can change drivers after confirmation.
+Extract both files into one folder and run **DriversGet.exe**. Wait for the scan, review the list and choose **Update selected**. **Gaming and repair** is in the menu and starts with a read-only preview.
 
 ## Runtime
 
@@ -26,15 +26,14 @@ choco install gorstaks-driversget
 Update with `scoop update gorstaks/driversget` or `choco upgrade gorstaks-driversget`.
 
 ## Hardware scan and driver installation
+DriversGet scans when it starts. It reads connected hardware directly from SetupAPI (tens of milliseconds), then checks sources in parallel and lists every update with a checkbox. Choose **Update selected** to install the checked rows one at a time. Installing needs administrator rights, so the app asks for elevation at launch. The full install log is at `%LOCALAPPDATA%\DriversGet\last-run.log`.
 
-Choose **All devices > Scan hardware**. The first list shows Windows Update offers only. **Hardware and IDs** shows connected devices and problem codes.
+Sources:
+- **NVIDIA** GeForce RTX, **AMD** Radeon RX and **Intel** Wi-Fi, Ethernet and Bluetooth, from the official download pages. Packages are unpacked and each INF is checked for a matching device, a newer version and a valid signature before PnPUtil stages it. Intel Bluetooth is saved as a signed installer for manual setup.
+- **Dell Command Update**, when installed, and the matching **ASUS** PRIME, TUF Gaming or ProArt motherboard catalog on Windows 11 x64. ASUS ZIPs require matching SHA-256 checksums.
+- **Windows Update**, queried through the Windows Update Agent. This is the slowest source, so it runs in the background and rows appear as it answers. Use **Skip Windows Update** in the window, or turn it off in Settings.
 
-### Download without installing
-
-Choose **Save Intel / Realtek** and a destination. DriversGet checks Intel network hardware and retrieves applicable distribution packages from Intel Download Center. These packages cover multiple adapters. On modern Windows the app uses the system curl client for Intel product pages, with .NET HTTP as a fallback. Intel Bluetooth is saved as a signed installer for manual setup. Wi-Fi and Ethernet ZIPs need an INF match and a valid catalog signature before Auto update will install anything.
-
-For Realtek devices, the app sends hardware IDs to the Microsoft Update Catalog, merges results across IDs for each device and tries newer Realtek releases in descending version order. It saves a CAB after verifying a matching, signed INF for the running OS. This does not bypass Realtek website agreements. The result can differ from the latest generic release on Realtek.com.
-
+The Microsoft Update Catalog website lookup and the Snappy last-resort download were removed in 0.0.3. Public lookups send model information to the manufacturers and hardware IDs to Microsoft (Windows Update only).
 ### Gaming and repair
 
 Open **Gaming and repair** or launch `DriversGet.exe --repair`. The first scan is read-only. Nothing is selected. **Review as admin** starts a fresh preview under elevation. Check individual proposals and choose **Apply selected** to confirm a live run. **More tools** contains separate manual setup and Windows shortcuts.
@@ -44,14 +43,6 @@ Open **Gaming and repair** or launch `DriversGet.exe --repair`. The first scan i
 - **Display repair** reads monitor preferences and enumerated modes. It accounts for rotation, prefers the current refresh rate and skips mirrored displays, remote sessions and servers. Live mode tests the requested setting with Windows before a temporary preview. Confirm within 15 seconds to save it. Otherwise DriversGet requests the original mode.
 
 Run `powershell -NoProfile -ExecutionPolicy Bypass -File .\test-repairs.ps1` for offline dry-run tests. These compare driver, DLL metadata and display snapshots, simulate cleanup and mode selection and print the local repair plan. They do not download packages, invoke setup, remove drivers or change display modes.
-
-### Auto update
-
-Choose **Auto update**, approve elevation if prompted, then confirm in the administrator window. This operation is independent of the manual checkboxes. Save your work and prepare recovery options first. Expect large downloads and possible network or display interruptions. Check **Activity** for errors. Restart manually if requested and scan again.
-
-1. **Manufacturer sources.** On x64 Windows 10 and 11, DriversGet checks matching GeForce RTX, desktop Radeon RX and Intel network hardware. It parses official links, extracts supported packages and checks their INF files. It also checks Dell Command Update when installed or the matching ASUS PRIME, TUF Gaming or ProArt motherboard catalog on Windows 11 x64. ASUS ZIPs require matching SHA-256 checksums. Direct links can be unavailable or change. Realtek downloads requiring an agreement or CAPTCHA remain manual. Realtek hardware can still receive OEM and Microsoft packages.
-2. **Microsoft fallback.** The app queries the public Microsoft Update Catalog for PCI, USB, HD Audio and selected missing ACPI hardware IDs, then checks recommended offers from the configured Windows Update service. A device whose installed version changed during an earlier stage is protected from later offers in the same run. Public queries send hardware IDs to Microsoft and manufacturer lookups can send model information. On managed systems, check whether public catalogs are permitted.
-3. **Optional last resort.** After elevation, choose automatic Snappy downloads or an extracted local folder before pressing Auto update. Only devices still missing a driver (code 28) qualify. Automatic mode reads Snappy Driver Installer Origin torrent metadata over HTTPS. A checksum-pinned aria2 client fetches the indexes via BitTorrent, then requests packs matching missing hardware IDs. Peers can see your IP and your PC may upload data. DriversGet checks the archive and extracted drivers itself without launching the SDIO installer. No automatic Snappy downloads on ARM64. Archive extraction uses a hash-pinned 7zr when needed.
 
 ### Compatibility checks
 
@@ -68,26 +59,11 @@ Choose **Rescan as admin**, review the fresh selection, then **Install checked**
 Run `powershell -ExecutionPolicy Bypass -File .\test-versions.ps1` after building to test version comparisons offline.
 
 ## Features
-
-- **NVIDIA** - looks up and **downloads a newer matching GeForce RTX Game Ready (DCH) driver
-  directly** via NVIDIA's public driver lookup service, no browser required.
-- **AMD** - opens AMD's official Auto-Detect / Adrenalin download tool.
-- **Intel** - opens the Intel Driver & Support Assistant.
-- **All devices** - hardware inventory, automatic updates and manual Windows Update selection.
-- **Official Links** menu - direct links to every vendor's official site and
-  detection tool.
-- **System tray** - minimizes to the tray; right-click for Open / Check Now /
-  Settings / Exit.
-- **Periodic check** - checks NVIDIA's latest version on an interval and shows a
-  tray balloon when a newer driver is available.
-- **Settings** - download folder, check interval, check-on-startup, start-minimized.
-  Stored in `%APPDATA%\DriversGet\settings.ini`.
-
-## Individual vendor buttons
-
-The NVIDIA card can download a matching Game Ready driver. The AMD and Intel cards open the vendor tools. These buttons are independent of Auto update.
-
-## Build
+- **Automatic scan at launch** with an animated radar view, then a list of driver updates with checkboxes, a Select all toggle and one **Update selected** button with per-row progress.
+- **System tray** - minimizes to the tray; right-click for Open / Check Now / Settings / Exit.
+- **Periodic check** - checks NVIDIA's latest version on an interval and shows a tray balloon when a newer driver is available.
+- **Settings** - download folder, check interval, check-on-startup, start-minimized, Windows Update on or off. Stored in `%APPDATA%\DriversGet\settings.ini`.
+- **Menu** - Gaming and repair, Settings, install log and links to the NVIDIA, AMD and Intel download pages.## Build
 
 No Visual Studio, MSBuild, or dotnet SDK required - the app builds with the
 in-box .NET Framework compiler (`csc.exe`).

@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 $app = [Reflection.Assembly]::LoadFile((Join-Path $PSScriptRoot 'bin\DriversGet.exe'))
 $hardware = $app.GetType('DriversGet.Hardware')
 $device = [Activator]::CreateInstance($hardware)
@@ -28,15 +28,11 @@ if ($match.Invoke($null,@($mixed,$device,$true))) { throw 'Mixed device fallback
 foreach ($rejected in @($inf.Replace('Net','Firmware'),$inf.Replace('TEST','UNRELATED'),$inf.Replace('3.11','3.9'))) {
     if ($match.Invoke($null,@($rejected,$device,$false))) { throw 'Ineligible INF accepted' }
 }
-$supports = $app.GetType('DriversGet.DeviceCatalog').GetMethod('Supports',40)
-if ($supports.Invoke($null,@('Windows 11 Client, version 26H1 and later',26100))) { throw 'Future Windows release accepted' }
-if (!$supports.Invoke($null,@('Windows 11 Client, version 24H2 and later',26100))) { throw 'Matching Windows release rejected' }
 Write-Output 'INF and OS checks passed'
 $framework = $app.GetCustomAttributes([System.Runtime.Versioning.TargetFrameworkAttribute],$false)[0]
 if ($framework.FrameworkName -ne '.NETFramework,Version=v4.8') { throw 'Incorrect framework target' }
 $target = $app.GetType('DriversGet.WindowsTarget')
 $ctor = $target.GetConstructors(36)[0]
-$checkOs = $target.GetMethod('CatalogMatches',36)
 $section = $target.GetMethod('ExplicitServerSection',36)
 foreach ($case in @(
     @(7601,1,'Windows 7','Windows Server 2008 R2'),
@@ -52,7 +48,6 @@ foreach ($case in @(
     @(26100,1,'Windows 11 Client, version 24H2 and later','Windows Server 2025')
 )) {
     $os = $ctor.Invoke(@($case[0],$case[1],'AMD64'))
-    if (!$checkOs.Invoke($os,@($case[2])) -or $checkOs.Invoke($os,@($case[3]))) { throw "Product mismatch for $os" }
     if ($case[1] -ne 1) {
         if ($section.Invoke($os,@('Models.NTamd64.10.0...14393'))) { throw 'Generic Snappy INF accepted for server' }
         if (!$section.Invoke($os,@('Models.NTamd64.10.0.'+$case[1]))) { throw 'Server section rejected' }

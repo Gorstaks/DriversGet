@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Management;
 using System.Text.RegularExpressions;
@@ -61,6 +61,12 @@ namespace DriversGet
 
         internal bool Present(string id) { return versions.ContainsKey(id); }
 
+        internal string InstalledVersion(string id)
+        {
+            List<string> values;
+            return id != null && versions.TryGetValue(id, out values) ? string.Join(", ", values.ToArray()) : "";
+        }
+
         internal bool Suitable(string id, Version next, bool missingOnly)
         {
             List<string> values;
@@ -99,27 +105,23 @@ namespace DriversGet
             d.Title += "  [installed: " + string.Join(", ", installed) + "]";
         }
 
+        internal readonly List<DeviceRecord> Records = new List<DeviceRecord>();
+
         internal void Scan()
         {
-            var drivers = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-            using (var query = new ManagementObjectSearcher("SELECT DeviceID, DriverVersion FROM Win32_PnPSignedDriver"))
-            foreach (ManagementObject row in query.Get())
-                drivers[Convert.ToString(row["DeviceID"])] = Convert.ToString(row["DriverVersion"]);
-            using (var query = new ManagementObjectSearcher("SELECT Name, DeviceID, HardwareID, CompatibleID, ConfigManagerErrorCode FROM Win32_PnPEntity " +
-                (WindowsTarget.Current.Build >= 10240 ? "WHERE Present=True" : "WHERE ConfigManagerErrorCode <> 45")))
-            foreach (ManagementObject row in query.Get())
+            foreach (DeviceRecord row in DeviceEnumerator.Present())
             {
-                string version;
-                drivers.TryGetValue(Convert.ToString(row["DeviceID"]), out version);
-                int error = Convert.ToInt32(row["ConfigManagerErrorCode"]);
+                Records.Add(row);
+                int error = row.Problem;
+                string version = row.Version;
                 if (string.IsNullOrEmpty(version)) version = error == 28 ? "missing" : "unknown";
-                string[] ids = row["HardwareID"] as string[] ?? new string[0];
-                string key = Convert.ToString(row["DeviceID"]);
-                string name = Convert.ToString(row["Name"]);
+                string[] ids = row.HardwareIds;
+                string key = row.InstanceId;
+                string name = row.Name;
                 if (error == 28 && version == "missing") MissingCount++;
                 Devices[key] = version;
                 var allIds = new List<string>(ids);
-                allIds.AddRange(row["CompatibleID"] as string[] ?? new string[0]);
+                allIds.AddRange(row.CompatibleIds);
                 deviceIds[key] = allIds.ToArray();
                 if (key.StartsWith(@"PCI\VEN_8086", StringComparison.OrdinalIgnoreCase))
                 {
@@ -134,17 +136,16 @@ namespace DriversGet
                         || (error == 28 && Regex.IsMatch(id, @"^ACPI\\[A-Z0-9]{7,8}$", RegexOptions.IgnoreCase)))
                         Queries.Add(id);
                 }
-                foreach (string id in row["CompatibleID"] as string[] ?? new string[0])
+                foreach (string id in row.CompatibleIds)
                     if (Regex.IsMatch(id, @"(VEN_\w{4}&DEV_|VID_\w{4}&PID_)", RegexOptions.IgnoreCase))
                     {
                         Add(id, version);
                         if (Regex.IsMatch(id, @"^PCI\\VEN_\w{4}&DEV_\w{4}(&REV_\w{2})?$", RegexOptions.IgnoreCase))
                             Queries.Add(id);
                     }
-                Lines.Add((error == 0 ? "" : "! Code " + error + "  ") + (row["Name"] ?? row["DeviceID"])
+                Lines.Add((error == 0 ? "" : "! Code " + error + "  ") + (string.IsNullOrEmpty(name) ? key : name)
                     + "  |  " + version + "  |  " + string.Join(", ", ids));
             }
             Lines.Sort(StringComparer.OrdinalIgnoreCase);
-        }
-    }
+        }    }
 }

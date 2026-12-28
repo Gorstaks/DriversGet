@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace DriversGet
@@ -324,9 +326,40 @@ namespace DriversGet
             }
         }
 
+        private static bool IsNetworkFailure(Exception ex)
+        {
+            for (; ex != null; ex = ex.InnerException)
+                if (ex is WebException || ex is System.Net.Sockets.SocketException) return true;
+            return false;
+        }
+
+        // Drivers can drop the connection for a few seconds. Wait and try again
+        // instead of failing the row.
+        private static bool WithRetry(DriverItem item, Action changed)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    return item.Install(message => { item.Message = message; Append(item.Title + " | " + message); changed(); });
+                }
+                catch (Exception ex)
+                {
+                    if (attempt >= 4 || !IsNetworkFailure(ex)) throw;
+                    item.Message = "Network is down. Retrying (" + attempt + "/3)...";
+                    Append(item.Title + " | " + ex.Message + " | retry " + attempt);
+                    changed();
+                    Thread.Sleep(10000);
+                }
+            }
+        }
+
         private static bool RunExclusive(IList<DriverItem> batch, Action changed)
         {
             Append("---- install run, " + batch.Count + " item(s)");
+            // A network driver resets its adapter and cuts the connection, which broke
+            // the downloads queued behind it. Run those last (OrderBy is stable).
+            batch = batch.OrderBy(x => x.Kind == "ethernet" || x.Kind == "wifi" ? 1 : 0).ToList();
             for (int i = 0; i < batch.Count; i++)
             {
                 DriverItem item = batch[i];
@@ -336,7 +369,7 @@ namespace DriversGet
                 Hardware.Reset();
                 try
                 {
-                    bool restart = item.Install(message => { item.Message = message; Append(item.Title + " | " + message); changed(); });
+                    bool restart = WithRetry(item, changed);
                     item.State = restart ? ItemState.Restart : ItemState.Done;
                     if (item.Message == "Starting..." || item.Message.Length == 0) item.Message = "Installed";
                     if (restart)

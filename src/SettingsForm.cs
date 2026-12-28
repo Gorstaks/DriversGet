@@ -22,31 +22,24 @@ namespace DriversGet
 
         private void BuildUi()
         {
-            AutoScaleDimensions = new SizeF(96f, 96f);
-            AutoScaleMode = AutoScaleMode.Dpi;
+            Theme.Apply(this);
             Text = "DriversGet - Settings";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
+            ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(560, 270);
-            BackColor = Theme.Background;
-            ForeColor = Theme.Text;
-            Font = Theme.Font(9.5f);
+            ClientSize = new Size(580, 372);
 
-            Label folderLabel = NewLabel("Download folder:", 16, 18);
-            Controls.Add(folderLabel);
+            Controls.Add(new Label { Text = "Settings", ForeColor = Theme.TextBright, Font = Theme.Font(16f, FontStyle.Bold), AutoSize = true, Location = new Point(22, 16) });
 
-            _folderBox = new TextBox();
-            Theme.StyleTextBox(_folderBox);
-            _folderBox.Text = _settings.DownloadFolder;
-            _folderBox.Location = new Point(16, 40);
-            _folderBox.Width = 420;
-            Controls.Add(_folderBox);
-
+            Controls.Add(NewLabel("Download folder", 24, 66));
+            _folderBox = new TextBox { Text = _settings.DownloadFolder, BorderStyle = BorderStyle.None, ForeColor = Theme.TextBright, Font = Theme.Font(10.5f) };
+            var folder = new CardPanel(_folderBox) { Location = new Point(24, 90), Size = new Size(410, 40), Padding = new Padding(12, 10, 10, 6) };
+            Controls.Add(folder);
             Button browse = Theme.MakeButton("Browse...", false);
-            browse.Location = new Point(446, 38);
-            browse.Width = 96;
+            browse.Location = new Point(446, 91);
+            browse.Size = new Size(110, 38);
             browse.Click += delegate
             {
                 using (FolderBrowserDialog dlg = new FolderBrowserDialog())
@@ -58,32 +51,30 @@ namespace DriversGet
             };
             Controls.Add(browse);
 
-            Label intervalLabel = NewLabel("Check interval (hours):", 16, 84);
-            Controls.Add(intervalLabel);
+            Controls.Add(NewLabel("Check interval (hours)", 24, 150));
+            _interval = new NumericUpDown
+            {
+                Minimum = 1, Maximum = 24 * 14, BorderStyle = BorderStyle.None,
+                Value = Math.Max(1, Math.Min(24 * 14, _settings.CheckIntervalHours)),
+                BackColor = Theme.Card, ForeColor = Theme.TextBright, Font = Theme.Font(10.5f)
+            };
+            // The built-in spin arrows ignore colors. Wheel and arrow keys still work.
+            if (_interval.Controls.Count > 0) _interval.Controls[0].Visible = false;
+            Controls.Add(new CardPanel(_interval) { Location = new Point(220, 142), Size = new Size(110, 38), Padding = new Padding(12, 8, 6, 4) });
 
-            _interval = new NumericUpDown();
-            _interval.Minimum = 1;
-            _interval.Maximum = 24 * 14;
-            _interval.Value = Math.Max(1, Math.Min(24 * 14, _settings.CheckIntervalHours));
-            _interval.Location = new Point(180, 82);
-            _interval.Width = 80;
-            _interval.BackColor = Theme.Input;
-            _interval.ForeColor = Theme.TextBright;
-            _interval.BorderStyle = BorderStyle.FixedSingle;
-            Controls.Add(_interval);
-
-            _checkStartup = NewCheck("Check for updates on startup", 16, 118, _settings.CheckOnStartup);
+            _checkStartup = Theme.MakeCheck("Check for updates on startup", _settings.CheckOnStartup);
+            _checkStartup.Location = new Point(24, 198);
             Controls.Add(_checkStartup);
-
-            _startMin = NewCheck("Start minimized to tray", 16, 144, _settings.StartMinimized);
+            _startMin = Theme.MakeCheck("Start minimized to tray", _settings.StartMinimized);
+            _startMin.Location = new Point(24, 230);
             Controls.Add(_startMin);
-
-            _useWu = NewCheck("Also check Windows Update (slower)", 16, 170, _settings.UseWindowsUpdate);
+            _useWu = Theme.MakeCheck("Also check Windows Update (slower)", _settings.UseWindowsUpdate);
+            _useWu.Location = new Point(24, 262);
             Controls.Add(_useWu);
 
             Button ok = Theme.MakeButton("Save", true);
-            ok.Location = new Point(336, 222);
-            ok.Width = 100;
+            ok.Location = new Point(326, 314);
+            ok.Size = new Size(110, 40);
             ok.Click += delegate
             {
                 _settings.DownloadFolder = _folderBox.Text.Trim();
@@ -97,8 +88,8 @@ namespace DriversGet
             Controls.Add(ok);
 
             Button cancel = Theme.MakeButton("Cancel", false);
-            cancel.Location = new Point(446, 222);
-            cancel.Width = 96;
+            cancel.Location = new Point(446, 314);
+            cancel.Size = new Size(110, 40);
             cancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
             Controls.Add(cancel);
 
@@ -108,25 +99,6 @@ namespace DriversGet
 
         private Label NewLabel(string text, int x, int y)
         {
-            Label l = new Label();
-            l.Text = text;
-            l.ForeColor = Theme.Text;
-            l.Font = Theme.Font(9.5f);
-            l.AutoSize = true;
-            l.Location = new Point(x, y);
-            return l;
-        }
-
-        private CheckBox NewCheck(string text, int x, int y, bool chk)
-        {
-            CheckBox c = new CheckBox();
-            c.Text = text;
-            c.ForeColor = Theme.Text;
-            c.Font = Theme.Font(9.5f);
-            c.AutoSize = true;
-            c.Checked = chk;
-            c.Location = new Point(x, y);
-            return c;
-        }
-    }
+            return new Label { Text = text, ForeColor = Theme.TextMuted, Font = Theme.Font(10f), AutoSize = true, Location = new Point(x, y) };
+        }    }
 }

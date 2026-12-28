@@ -91,6 +91,7 @@ namespace DriversGet
         private ContextMenuStrip BuildTrayMenu()
         {
             ContextMenuStrip menu = new ContextMenuStrip();
+            Theme.StyleMenu(menu);
             menu.Items.Add("Open DriversGet", null, delegate { ShowWindow(); });
             menu.Items.Add("Check Now", null, delegate { RunPeriodicCheck(); });
             menu.Items.Add("Settings...", null, delegate { OpenSettings(); });

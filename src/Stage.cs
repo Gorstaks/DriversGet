@@ -375,13 +375,13 @@ namespace DriversGet
             if (batch.Count == 0 || _installing) return;
             if (!IsAdmin())
             {
-                MessageBox.Show(FindForm(), "Installing drivers needs administrator rights. Start DriversGet with Run as administrator.",
-                    "DriversGet", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Theme.Ask(FindForm(), "Installing drivers needs administrator rights. Start DriversGet with Run as administrator.",
+                    "DriversGet", MessageBoxButtons.OK);
                 return;
             }
-            if (MessageBox.Show(FindForm(), "Install " + batch.Count + " driver update" + (batch.Count == 1 ? "" : "s") +
+            if (Theme.Ask(FindForm(), "Install " + batch.Count + " driver update" + (batch.Count == 1 ? "" : "s") +
                 "?\n\nSave your work first. The screen or network may flicker, and Windows may ask for a restart.",
-                "DriversGet", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                "DriversGet", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
             foreach (DriverItem item in batch) { item.State = ItemState.Queued; item.Message = "Waiting"; }
             _batch = batch;
             _installing = true; _installDone = false; _progress = 0;
@@ -408,8 +408,7 @@ namespace DriversGet
 
         private void Restart()
         {
-            if (MessageBox.Show(FindForm(), "Restart Windows now?", "DriversGet", MessageBoxButtons.YesNo,
-                MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (Theme.Ask(FindForm(), "Restart Windows now?", "DriversGet", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
             Process.Start(new ProcessStartInfo(System.IO.Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/r /t 5")
                 { UseShellExecute = false, CreateNoWindow = true });
         }
@@ -542,7 +541,7 @@ namespace DriversGet
             Put(g, sub, F(12.5f, false), Muted, new RectangleF(Pad + 59, 45, 520, 20), StringAlignment.Near, StringAlignment.Center);
 
             float x = W - Pad - 44;
-            Button(g, "menu", new RectangleF(x, 20, 44, 44), "", _iconFont != null ? "\uE700" : "=", false, true, delegate { ShowMenu(PointToScreen(new Point((int)(x * Dpi), (int)(64 * Dpi)))); });
+            Button(g, "menu", new RectangleF(x, 20, 44, 44), "", _iconFont != null ? "\uE700" : "=", false, true, delegate { ShowMenu(PointToScreen(new Point((int)((x + 44) * Dpi), (int)(64 * Dpi)))); });
             if (_mode == Mode.Results && !_installing)
                 Button(g, "rescan", new RectangleF(x - 140, 20, 128, 44), "Rescan", _iconFont != null ? "\uE72C" : "", false, true, StartScan);
         }

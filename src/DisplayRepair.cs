@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -117,13 +117,17 @@ namespace DriversGet
             bool saved = false;
             try
             {
-                using (var dialog = new Form { Text = "Keep this resolution?", Width = 430, Height = 145,
+                using (var dialog = new Form { Text = "Keep this resolution?", Width = 440, Height = 190,
                     StartPosition = FormStartPosition.CenterScreen, ControlBox = false, TopMost = true })
                 using (var timer = new Timer { Interval = 1000 })
                 {
                     int seconds = 15;
-                    var undo = new Button { Dock = DockStyle.Top, Height = 40, Text = "Restore in 15 seconds", DialogResult = DialogResult.Cancel };
-                    var keep = new Button { Dock = DockStyle.Bottom, Height = 40, Text = "Keep " + Size(Next), DialogResult = DialogResult.OK };
+                    Theme.Apply(dialog);
+                    dialog.Padding = new Padding(16);
+                    var undo = Theme.MakeButton("Restore in 15 seconds", false);
+                    undo.Dock = DockStyle.Top; undo.Height = 42; undo.DialogResult = DialogResult.Cancel;
+                    var keep = Theme.MakeButton("Keep " + Size(Next), true);
+                    keep.Dock = DockStyle.Bottom; keep.Height = 42; keep.DialogResult = DialogResult.OK;
                     dialog.Controls.Add(undo); dialog.Controls.Add(keep);
                     dialog.CancelButton = undo;
                     timer.Tick += delegate { undo.Text = "Restore in " + --seconds + " seconds"; if (seconds <= 0) dialog.DialogResult = DialogResult.Cancel; };

@@ -72,69 +72,79 @@ namespace DriversGet
     internal sealed class RepairForm : Form
     {
         private readonly TextBox report = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
-            BackColor = Theme.Input, ForeColor = Theme.Text, Dock = DockStyle.Fill };
-        private readonly FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 94 };
+            BorderStyle = BorderStyle.None, BackColor = Theme.Card, ForeColor = Theme.Text, Font = Theme.Font(10f) };
+        private readonly FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 60, Padding = new Padding(0, 14, 0, 0), BackColor = Theme.Background };
         private bool busy;
-        private readonly CheckedListBox choices = new CheckedListBox { Dock = DockStyle.Top, Height = 145,
-            IntegralHeight = false, CheckOnClick = true, HorizontalScrollbar = true, BackColor = Theme.Input, ForeColor = Theme.Text };
+        private readonly CheckList choices = new CheckList();
         private readonly bool admin = new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
         private readonly Button apply;
+        private readonly ContextMenuStrip tools = new ContextMenuStrip();
 
         internal RepairForm()
         {
+            Theme.Apply(this);
             Text = "DriversGet | Gaming and repair";
-            AutoScaleDimensions = new SizeF(96f, 96f);
-            AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(820, 600);
-            MinimumSize = new Size(780, 460);
+            ClientSize = new Size(860, 640);
+            MinimumSize = new Size(780, 500);
             StartPosition = FormStartPosition.CenterParent;
-            Padding = new Padding(16);
-            Font = Theme.Font(9.5f);
-            BackColor = Theme.Background;
-            ForeColor = Theme.Text;
-            Controls.Add(report);
+            Padding = new Padding(24, 18, 24, 18);
+            Theme.DarkScroll(report);
+
+            var header = new Panel { Dock = DockStyle.Top, Height = 64, BackColor = Theme.Background };
+            header.Controls.Add(new Label { Text = "Dry run by default. Select repairs after reviewing the report. Legacy DLLs are optional.",
+                ForeColor = Theme.TextMuted, Font = Theme.Font(10f), AutoSize = true, Location = new Point(0, 36) });
+            header.Controls.Add(new Label { Text = "Gaming and repair", ForeColor = Theme.TextBright, Font = Theme.Font(16f, FontStyle.Bold), AutoSize = true, Location = new Point(-2, 0) });
+            var list = new CardPanel(choices) { Dock = DockStyle.Top, Height = 190 };
+            var gap = new Panel { Dock = DockStyle.Top, Height = 14, BackColor = Theme.Background };
+            var output = new CardPanel(report) { Dock = DockStyle.Fill };
+            Controls.Add(output);
+            Controls.Add(gap);
+            Controls.Add(list);
+            Controls.Add(header);
             Controls.Add(actions);
-            Controls.Add(choices);
-            Controls.Add(new Label { Text = "Dry run by default. Select repairs after reviewing the report. Legacy DLLs are optional.",
-                Height = 32, Dock = DockStyle.Top });
-            Add("Dry run", Scan);
-            apply = Add(admin ? "Apply selected..." : "Review as admin...", Apply);
-            choices.ItemCheck += delegate(object sender, ItemCheckEventArgs e)
-            {
-                apply.Enabled = !admin || choices.CheckedItems.Count + (e.NewValue == CheckState.Checked ? 1 : -1) > 0;
-            };
-            Add("More tools...", Tools);
-            actions.Height = 48;
+
+            Add("Dry run", Scan, false);
+            apply = Add(admin ? "Apply selected..." : "Review as admin...", Apply, true);
+            choices.CheckChanged += delegate { apply.Enabled = !admin || choices.CheckedItems.Count > 0; };
+            Button more = null;
+            more = Add("More tools...", delegate { tools.Show(more, new Point(0, more.Height + 4)); }, false);
+            BuildTools();
             FormClosing += (s,e) => { if (busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
             Shown += delegate { Scan(); };
         }
 
-        private Button Add(string text, Action action)
+        protected override void Dispose(bool disposing)
         {
-            var b = Theme.MakeButton(text, false);
-            b.Width = 170;
+            if (disposing) tools.Dispose();
+            base.Dispose(disposing);
+        }
+
+        private Button Add(string text, Action action, bool primary)
+        {
+            var b = Theme.MakeButton(text, primary);
+            b.Width = Math.Max(150, TextRenderer.MeasureText(text, b.Font).Width + 44);
             b.Click += delegate { try { action(); } catch (Exception ex) { report.AppendText(Environment.NewLine + ex.Message); } };
             actions.Controls.Add(b);
             return b;
         }
 
-        private void Tools()
+        // Built once and kept for the life of the window. Disposing a menu when it
+        // closes breaks the click that closed it ("Cannot access a disposed object").
+        private void BuildTools()
         {
-            var menu = new ContextMenuStrip();
+            Theme.StyleMenu(tools);
             if (WindowsTarget.Current.ModernDesktop || WindowsTarget.Current.Product == "Windows 10")
             {
-                menu.Items.Add("Visual C++ x86 setup...", null, delegate { Setup(RuntimeRepair.Visual + "x86.exe"); });
-                if (SystemInfo.Is64BitOs) menu.Items.Add("Visual C++ x64 setup...", null, delegate { Setup(RuntimeRepair.Visual + "x64.exe"); });
+                tools.Items.Add("Visual C++ x86 setup...", null, delegate { Setup(RuntimeRepair.Visual + "x86.exe"); });
+                if (SystemInfo.Is64BitOs) tools.Items.Add("Visual C++ x64 setup...", null, delegate { Setup(RuntimeRepair.Visual + "x64.exe"); });
             }
             if (!WindowsTarget.Current.Server)
-                menu.Items.Add("DirectX web setup...", null, delegate { Setup("https://download.microsoft.com/download/1/7/1/1718ccc4-6315-4d8e-9543-8e28a4e18c4c/dxwebsetup.exe"); });
-            menu.Items.Add("Display settings", null, delegate { OpenTool(WindowsTarget.Current.ModernDesktop ? "ms-settings:display" : "desk.cpl"); });
-            menu.Items.Add("Device Manager", null, delegate { OpenTool("devmgmt.msc"); });
-            menu.Items.Add("Disk Cleanup", null, delegate { OpenTool("cleanmgr.exe"); });
-            menu.Closed += delegate { menu.Dispose(); };
-            menu.Show(Cursor.Position);
+                tools.Items.Add("DirectX web setup...", null, delegate { Setup("https://download.microsoft.com/download/1/7/1/1718ccc4-6315-4d8e-9543-8e28a4e18c4c/dxwebsetup.exe"); });
+            tools.Items.Add(new ToolStripSeparator());
+            tools.Items.Add("Display settings", null, delegate { OpenTool(WindowsTarget.Current.ModernDesktop ? "ms-settings:display" : "desk.cpl"); });
+            tools.Items.Add("Device Manager", null, delegate { OpenTool("devmgmt.msc"); });
+            tools.Items.Add("Disk Cleanup", null, delegate { OpenTool("cleanmgr.exe"); });
         }
-
         private void OpenTool(string name)
         {
             try { Process.Start(name.StartsWith("ms-settings:") ? name : Path.Combine(Environment.SystemDirectory, name)); }
@@ -152,12 +162,12 @@ namespace DriversGet
         private async void Scan()
         {
             Busy(true);
-            choices.Items.Clear();
+            choices.Clear();
             report.Text = "Checking runtime files, driver packages and monitor modes...";
             try
             {
                 var plan = await Task.Run(() => RepairPlan.Scan());
-                foreach (var item in plan.Items) choices.Items.Add(item, false);
+                foreach (var item in plan.Items) choices.Items.Add(item);
                 report.Text = plan.Preview();
                 apply.Enabled = !admin && plan.Items.Count != 0;
             }
@@ -173,11 +183,11 @@ namespace DriversGet
                 Close();
                 return;
             }
-            var selected = choices.CheckedItems.Cast<object>().ToList();
+            var selected = choices.CheckedItems;
             if (selected.Count == 0) return;
             string summary = string.Join(Environment.NewLine, selected.Select(x => x.ToString()));
-            if (MessageBox.Show(this, "Apply these changes now? Save your work first. Microsoft runtime packages will be downloaded for selected DLL repairs. Selected obsolete packages will be backed up and removed. Display changes require a second confirmation.\n\n" + summary,
-                Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (Theme.Ask(this, "Apply these changes now? Save your work first. Microsoft runtime packages will be downloaded for selected DLL repairs. Selected obsolete packages will be backed up and removed. Display changes require a second confirmation.\n\n" + summary,
+                Text, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
             Busy(true);
             report.Text = "Applying selected repairs..." + Environment.NewLine;
             try
@@ -206,13 +216,13 @@ namespace DriversGet
                 }
                 report.AppendText("Run another dry run to refresh the report.");
             }
-            finally { choices.Items.Clear(); apply.Enabled = false; Busy(false); }
+            finally { choices.Clear(); apply.Enabled = false; Busy(false); }
         }
 
         private async void Setup(string url)
         {
-            if (MessageBox.Show(this, "Download, verify and open Microsoft setup for " + Path.GetFileName(url) + "?",
-                Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (Theme.Ask(this, "Download, verify and open Microsoft setup for " + Path.GetFileName(url) + "?",
+                Text, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
             busy = true;
             actions.Enabled = false;
             report.AppendText(Environment.NewLine + "Downloading and verifying...");

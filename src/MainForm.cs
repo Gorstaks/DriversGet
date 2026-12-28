@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -14,14 +14,12 @@ namespace DriversGet
         private readonly AppSettings _settings;
         private readonly Stage _stage;
         private bool _started;
+        private readonly ContextMenuStrip _menu = new ContextMenuStrip();
 
         // When true, the form closes for real instead of hiding to tray.
         public bool AllowRealClose { get; set; }
 
         public event EventHandler SettingsChanged;
-
-        [DllImport("dwmapi.dll")]
-        private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
         public MainForm(AppSettings settings)
         {
@@ -36,6 +34,7 @@ namespace DriversGet
             DoubleBuffered = true;
             _stage = new Stage(settings);
             _stage.ShowMenu = ShowMenu;
+            BuildMenu();
             Controls.Add(_stage);
             Shown += delegate
             {
@@ -48,36 +47,40 @@ namespace DriversGet
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            try
-            {
-                int on = 1;
-                // 20 on Windows 10 2004+ and 11, 19 on earlier Windows 10 builds.
-                if (DwmSetWindowAttribute(Handle, 20, ref on, 4) != 0) DwmSetWindowAttribute(Handle, 19, ref on, 4);
-            }
-            catch (Exception) { }
+            Theme.DarkTitle(Handle);
         }
 
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _menu.Dispose();
+            base.Dispose(disposing);
+        }
+
+        // Built once and kept for the life of the window. Disposing a menu when it
+        // closes breaks the click that closed it ("Cannot access a disposed object").
+        private void BuildMenu()
+        {
+            Theme.StyleMenu(_menu);
+            Add(_menu, "Gaming and repair...", delegate { using (var dialog = new RepairForm()) dialog.ShowDialog(this); });
+            Add(_menu, "Settings...", ShowSettingsDialog);
+            Add(_menu, "Open install log", OpenLog);
+            _menu.Items.Add(new ToolStripSeparator());
+            Add(_menu, "NVIDIA drivers (website)", delegate { OpenUrl(DriverSources.OfficialSite(Vendor.Nvidia)); });
+            Add(_menu, "AMD drivers (website)", delegate { OpenUrl(DriverSources.OfficialSite(Vendor.Amd)); });
+            Add(_menu, "Intel Download Center", delegate { OpenUrl(DriverSources.OfficialSite(Vendor.Intel)); });
+        }
+
+        // screen is the bottom-right corner of the menu button.
         private void ShowMenu(Point screen)
         {
-            var menu = new ContextMenuStrip { ShowImageMargin = false, BackColor = Theme.FromHex("#1B2142"), ForeColor = Color.White, Font = Theme.Font(10f) };
-            Add(menu, "Gaming and repair...", delegate { using (var dialog = new RepairForm()) dialog.ShowDialog(this); });
-            Add(menu, "Settings...", ShowSettingsDialog);
-            Add(menu, "Open install log", OpenLog);
-            menu.Items.Add(new ToolStripSeparator());
-            Add(menu, "NVIDIA drivers (website)", delegate { OpenUrl(DriverSources.OfficialSite(Vendor.Nvidia)); });
-            Add(menu, "AMD drivers (website)", delegate { OpenUrl(DriverSources.OfficialSite(Vendor.Amd)); });
-            Add(menu, "Intel Download Center", delegate { OpenUrl(DriverSources.OfficialSite(Vendor.Intel)); });
-            menu.Closed += delegate { BeginInvoke(new Action(menu.Dispose)); };
-            menu.Show(new Point(Math.Max(0, screen.X - 200), screen.Y));
+            Size size = _menu.GetPreferredSize(Size.Empty);
+            _menu.Show(new Point(Math.Max(0, screen.X - size.Width), screen.Y + 6));
         }
 
         private static void Add(ContextMenuStrip menu, string text, Action action)
         {
-            var item = new ToolStripMenuItem(text) { ForeColor = Color.White, Padding = new Padding(6, 6, 6, 6) };
-            item.Click += delegate { action(); };
-            menu.Items.Add(item);
+            menu.Items.Add(text, null, delegate { action(); });
         }
-
         private void ShowSettingsDialog()
         {
             using (SettingsForm dialog = new SettingsForm(_settings))
@@ -99,16 +102,16 @@ namespace DriversGet
             string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DriversGet", "last-run.log");
             try
             {
-                if (!File.Exists(path)) { MessageBox.Show(this, "No install log yet.", "DriversGet"); return; }
+                if (!File.Exists(path)) { Theme.Ask(this, "No install log yet.", "DriversGet", MessageBoxButtons.OK); return; }
                 Process.Start("notepad.exe", "\"" + path + "\"");
             }
-            catch (Exception ex) { MessageBox.Show(this, ex.Message, "DriversGet"); }
+            catch (Exception ex) { Theme.Ask(this, ex.Message, "DriversGet", MessageBoxButtons.OK); }
         }
 
         private void OpenUrl(string url)
         {
             try { Process.Start(url); }
-            catch (Exception ex) { MessageBox.Show(this, "Could not open " + url + "\n\n" + ex.Message, "DriversGet"); }
+            catch (Exception ex) { Theme.Ask(this, "Could not open " + url + "\n\n" + ex.Message, "DriversGet", MessageBoxButtons.OK); }
         }
 
         // Called by the tray/periodic check to look up NVIDIA's latest driver.

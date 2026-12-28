@@ -20,6 +20,7 @@ namespace DriversGet
     // One row in the results list.
     internal sealed class DriverItem
     {
+        internal string Key; // identifies the package; set once it installs so rescans hide it
         internal string Title = "", Detail = "", Source = "", Kind = "other", Current = "", Offered = "", Message = "";
         internal double SizeMb;
         internal bool Checked;
@@ -93,6 +94,12 @@ namespace DriversGet
             OnPhase("update", true);
         }
 
+        private void Emit(DriverItem item)
+        {
+            if (item.Key != null && InstalledKeys.Has(item.Key)) { OnLog("Already installed | " + item.Title); return; }
+            OnItem(item);
+        }
+
         // ---- Windows Update ------------------------------------------------
 
         private void Offers(CatalogResult result, Hardware hardware)
@@ -143,13 +150,13 @@ namespace DriversGet
                 {
                     string url = DirectDrivers.RadeonLink(DriverSources.HttpGetString(page), os.Contains("Windows 11"));
                     if (url.Length != 0)
-                        OnItem(Package("AMD Radeon Software Adrenalin", adapter, "AMD", "display", url, device.Version, Number(url, @"edition-(\d+(?:\.\d+)+)")));
+                        Emit(Package("AMD Radeon Software Adrenalin", adapter, "AMD", "display", url, device.Version, Number(url, @"edition-(\d+(?:\.\d+)+)")));
                 }
                 if (adapter.IndexOf("GeForce RTX", StringComparison.OrdinalIgnoreCase) >= 0 && seen.Add("NVIDIA"))
                 {
                     DriverInfo info = DriverSources.GetLatest(Vendor.Nvidia);
                     if (info.HasDirectUrl)
-                        OnItem(Package("NVIDIA Game Ready driver", adapter, "NVIDIA", "display", info.DownloadUrl,
+                        Emit(Package("NVIDIA Game Ready driver", adapter, "NVIDIA", "display", info.DownloadUrl,
                             GeForceVersion(device.Version), info.Version));
                     else OnLog("NVIDIA | " + info.Note);
                 }
@@ -171,7 +178,7 @@ namespace DriversGet
                     return false;
                 };
             }
-            OnItem(item);
+            Emit(item);
         }
 
         private void Dell()
@@ -183,7 +190,7 @@ namespace DriversGet
                 if (string.IsNullOrEmpty(root)) continue;
                 string exe = Path.Combine(root, @"Dell\CommandUpdate\dcu-cli.exe");
                 if (!File.Exists(exe)) continue;
-                OnItem(new DriverItem
+                Emit(new DriverItem
                 {
                     Title = "Dell Command Update driver set",
                     Detail = "Applies every pending Dell driver update",
@@ -211,8 +218,9 @@ namespace DriversGet
             foreach (AsusCatalog.Package package in AsusCatalog.Find(model))
             {
                 AsusCatalog.Package p = package;
-                OnItem(new DriverItem
+                Emit(new DriverItem
                 {
+                    Key = "asus|" + p.sha256,
                     Title = p.Title,
                     Detail = "ASUS " + model,
                     Source = "ASUS",
@@ -240,6 +248,7 @@ namespace DriversGet
         {
             return new DriverItem
             {
+                Key = "url|" + url,
                 Title = title, Detail = detail, Source = source, Kind = kind,
                 Current = current ?? "", Offered = offered ?? "", Checked = true,
                 Install = log => Tracked(log, track =>
@@ -288,6 +297,37 @@ namespace DriversGet
             if (Regex.IsMatch(text, @"audio|sound|realtek hd|speaker|codec", RegexOptions.IgnoreCase)) return "audio";
             if (Regex.IsMatch(text, @"chipset|system|firmware|management|thunderbolt|serial ?io|\bUSB\b|NPU|platform", RegexOptions.IgnoreCase)) return "chipset";
             return "other";
+        }
+    }
+
+    // Manufacturer packages carry no per-device version, so remember what installed.
+    internal static class InstalledKeys
+    {
+        private static readonly object Gate = new object();
+
+        private static string FilePath()
+        {
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DriversGet", "installed.txt");
+        }
+
+        internal static bool Has(string key)
+        {
+            try { lock (Gate) return File.Exists(FilePath()) && File.ReadAllLines(FilePath()).Contains(key); }
+            catch (Exception) { return false; }
+        }
+
+        internal static void Add(string key)
+        {
+            if (key == null) return;
+            try
+            {
+                lock (Gate)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(FilePath()));
+                    File.AppendAllText(FilePath(), key + Environment.NewLine);
+                }
+            }
+            catch (Exception) { }
         }
     }
 
@@ -371,6 +411,7 @@ namespace DriversGet
                 {
                     bool restart = WithRetry(item, changed);
                     item.State = restart ? ItemState.Restart : ItemState.Done;
+                    InstalledKeys.Add(item.Key);
                     if (item.Message == "Starting..." || item.Message.Length == 0) item.Message = "Installed";
                     if (restart)
                     {
@@ -388,6 +429,7 @@ namespace DriversGet
                 {
                     item.State = ItemState.Done;
                     item.Message = ex.Message;
+                    InstalledKeys.Add(item.Key);
                 }
                 catch (Exception ex)
                 {

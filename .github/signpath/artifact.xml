@@ -1,6 +1,6 @@
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
   <zip-file>
-    <pe-file path="DriversGet.exe" product-name="DriversGet" product-version="0.0.4.0">
+    <pe-file path="DriversGet.exe" product-name="DriversGet" product-version="0.0.5.0">
       <authenticode-sign />
     </pe-file>
   </zip-file>

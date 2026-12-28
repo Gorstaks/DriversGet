@@ -70,6 +70,8 @@ namespace DriversGet
             OnPhase("hardware", false);
             var hardware = new Hardware();
             Safe("Hardware scan", () => hardware.Scan());
+            foreach (DeviceRecord record in hardware.Records)
+                if (!string.IsNullOrEmpty(record.Version)) _installed.Add(record.Version);
             OnDevices(hardware.Records.Count);
             OnPhase("hardware", true);
 
@@ -97,7 +99,20 @@ namespace DriversGet
         private void Emit(DriverItem item)
         {
             if (item.Key != null && InstalledKeys.Has(item.Key)) { OnLog("Already installed | " + item.Title); return; }
+            string version = AlreadyPresent(item);
+            if (version != null) { OnLog("Already installed (" + version + " is on this PC) | " + item.Title); return; }
             OnItem(item);
+        }
+
+        private HashSet<string> _installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // Package titles carry the driver version. If a present device already
+        // runs exactly that version, the package was installed earlier.
+        private string AlreadyPresent(DriverItem item)
+        {
+            foreach (Match m in Regex.Matches(item.Title + " " + item.Offered, @"(?<![\d.])\d+(?:\.\d+){2,3}(?![\d.])"))
+                if (_installed.Contains(m.Value) || _installed.Contains(m.Value + ".0")) return m.Value;
+            return null;
         }
 
         // ---- Windows Update ------------------------------------------------

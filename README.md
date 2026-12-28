@@ -12,7 +12,7 @@ DriversGet is an AnyCPU Windows desktop app targeting **.NET Framework 4.8**. A 
 
 ## Install
 
-The [latest release](https://github.com/Gorstaks/DriversGet/releases/latest) includes the portable ZIP, DriversGet.exe, DriversGet.exe.config and SHA256SUMS.txt. Compare the output of `Get-FileHash .\DriversGet-net48.zip -Algorithm SHA256` with the ZIP entry. GCenter retrieves the EXE and its configuration separately. If a previous attempt reported a missing configuration, refresh GCenter and retry DriversGet. Version 0.0.6 is unsigned. Package managers may take longer to receive updates.
+The [latest release](https://github.com/Gorstaks/DriversGet/releases/latest) includes the portable ZIP, DriversGet.exe, DriversGet.exe.config and SHA256SUMS.txt. Compare the output of `Get-FileHash .\DriversGet-net48.zip -Algorithm SHA256` with the ZIP entry. GCenter retrieves the EXE and its configuration separately. If a previous attempt reported a missing configuration, refresh GCenter and retry DriversGet. Version 0.0.7 is unsigned. Package managers may take longer to receive updates.
 
 ```powershell
 # Scoop
@@ -31,9 +31,10 @@ DriversGet scans when it starts. It reads connected hardware directly from Setup
 Sources:
 - **NVIDIA** GeForce RTX, **AMD** Radeon RX and **Intel** Wi-Fi, Ethernet and Bluetooth, from the official download pages. Packages are unpacked and each INF is checked for a matching device, a newer version and a valid signature before PnPUtil stages it. Intel Bluetooth is saved as a signed installer for manual setup.
 - **Dell Command Update**, when installed, and the matching **ASUS** PRIME, TUF Gaming or ProArt motherboard catalog on Windows 11 x64. ASUS ZIPs require matching SHA-256 checksums.
+- **Realtek** audio, LAN and card reader drivers from the Microsoft Update Catalog. Realtek's own site needs an agreement or captcha, but Realtek and the board makers publish the same signed packages to the catalog, so this works for any motherboard or laptop brand. Only the Realtek hardware IDs on the PC are sent, in parallel, which takes a few seconds.
 - **Windows Update**, queried through the Windows Update Agent. This is the slowest source, so it runs in the background and rows appear as it answers. Use **Skip Windows Update** in the window, or turn it off in Settings.
 
-The Microsoft Update Catalog website lookup and the Snappy last-resort download were removed in 0.0.3. Public lookups send model information to the manufacturers and hardware IDs to Microsoft (Windows Update only).
+The full Microsoft Update Catalog lookup for every device and the Snappy last-resort download were removed in 0.0.3. Public lookups send model information to the manufacturers and hardware IDs to Microsoft.
 ### Gaming and repair
 
 Open **Gaming and repair** or launch `DriversGet.exe --repair`. The first scan is read-only. Nothing is selected. **Review as admin** starts a fresh preview under elevation. Check individual proposals and choose **Apply selected** to confirm a live run. **More tools** contains separate manual setup and Windows shortcuts.

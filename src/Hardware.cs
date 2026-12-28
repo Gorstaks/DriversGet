@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Management;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace DriversGet
@@ -64,7 +64,7 @@ namespace DriversGet
         internal string InstalledVersion(string id)
         {
             List<string> values;
-            return id != null && versions.TryGetValue(id, out values) ? string.Join(", ", values.ToArray()) : "";
+            return id != null && versions.TryGetValue(id, out values) ? string.Join(", ", values.Distinct().ToArray()) : "";
         }
 
         internal bool Suitable(string id, Version next, bool missingOnly)

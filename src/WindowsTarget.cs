@@ -81,6 +81,13 @@ namespace DriversGet
             return new WindowsTarget(0, 0, "Unknown");
         }
 
+        internal bool CatalogMatches(string products)
+        {
+            if (Product == null || !Regex.IsMatch(products, @"\b" + Regex.Escape(Product) + @"(?![\d.]| R2)\b", RegexOptions.IgnoreCase)) return false;
+            if (Product == "Windows 10" || Product == "Windows 11") return RealtekCatalog.Supports(products, Build);
+            return true;
+        }
+
         // Server packages from outside the Microsoft catalog need an explicit
         // server/DC target. Generic desktop INF sections are insufficient.
         internal bool ExplicitServerSection(string section)

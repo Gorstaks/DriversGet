@@ -49,6 +49,49 @@ namespace DriversGet
             return Regex.Replace(name.ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
         }
 
+        // ASUS lists a whole board's options. Never compare a package version
+        // against an unrelated device that happens to use the same number.
+        internal static List<DeviceRecord> Targets(string title, List<DeviceRecord> devices)
+        {
+            string text = title.ToLowerInvariant();
+            if (ScanEngine.Classify(title) == "display")
+            {
+                string vendor = text.Contains("intel") ? "8086" : text.Contains("nvidia") ? "10DE" :
+                    text.Contains("amd") || text.Contains("radeon") ? "1002" : null;
+                return devices.Where(d => Gpu.Detect(d) != null &&
+                    (vendor == null || Gpu.Detect(d).VendorId == vendor)).ToList();
+            }
+            string pattern = null;
+            if (text.Contains("gaussian")) pattern = @"\bGNA\b|Gaussian";
+            else if (text.Contains("npu")) pattern = @"AI Boost|\bNPU\b";
+            else if (text.Contains("platform monitoring")) pattern = "Platform Monitoring";
+            else if (text.Contains("innovation platform")) pattern = "Innovation Platform Framework";
+            else if (text.Contains("management engine")) pattern = "Management Engine Interface";
+            else if (text.Contains("hid event")) pattern = "HID Event Filter";
+            else if (text.Contains("serial io")) pattern = "Serial IO";
+            else if (text.Contains("chipset") && text.Contains("intel")) pattern = @"LPC Controller|eSPI Controller";
+            else if (text.Contains("ucm")) pattern = "Realtek.*Ucm";
+            else if (text.Contains("8125")) pattern = @"PCI\\VEN_10EC&DEV_8125";
+            else if (text.Contains("realtek") && text.Contains("audio")) pattern = @"(?:HD|INTELC)AUDIO\\.*VEN_10EC";
+            else if (text.Contains("mediatek") && text.Contains("bluetooth")) pattern = "MediaTek.*Bluetooth|Bluetooth.*MediaTek";
+            else if (text.Contains("mediatek") && Regex.IsMatch(text, @"wi-?fi|wlan")) pattern = @"PCI\\VEN_14C3";
+            if (pattern == null) return null;
+            var matches = devices.Where(d => Regex.IsMatch(d.Name + " " + d.InstanceId, pattern, RegexOptions.IgnoreCase)).ToList();
+            // A missing driver can still have a generic name. Inspect its INF.
+            return matches.Count == 0 ? null : matches;
+        }
+
+        internal static bool Current(string title, List<DeviceRecord> devices)
+        {
+            Version offer;
+            if (!Version.TryParse(Regex.Match(title, @"\d+\.\d+\.\d+\.\d+").Value, out offer)) return false;
+            return devices.Count != 0 && devices.All(d =>
+            {
+                Version current;
+                return !d.BasicDriver && d.Problem == 0 && Version.TryParse(d.Version, out current) && current >= offer;
+            });
+        }
+
         internal static List<Package> Find(string model)
         {
             var packages = new List<Package>();

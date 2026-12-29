@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
@@ -152,24 +152,53 @@ namespace DriversGet
             return doc.SelectNodes("//LookupValue");
         }
 
+        private static string NvidiaLabel(string name)
+        {
+            return Regex.Replace(Regex.Replace(name.Trim(), @"^NVIDIA\s+", "", RegexOptions.IgnoreCase),
+                @"\s+(?:with Max-Q Design|GPU)$", "", RegexOptions.IgnoreCase).Trim();
+        }
+
         internal static string GeForceQuery(string name, string os)
         {
-            string model = Regex.Replace(name.Trim(), @"^NVIDIA\s+", "", RegexOptions.IgnoreCase);
-            Match match = Regex.Match(model, @"^GeForce RTX (\d{2})\d{2}\b", RegexOptions.IgnoreCase);
-            if (!match.Success || !Regex.IsMatch(os, @"Windows (10|11)\b")) return null;
-            string series = "GeForce RTX " + match.Groups[1].Value + " Series";
-            if (model.IndexOf("Laptop", StringComparison.OrdinalIgnoreCase) >= 0)
-                series += " (Notebooks)";
-            foreach (System.Xml.XmlNode row in Lookup(2, 1))
+            if (os != "Windows 10" && os != "Windows 11") return null;
+            string model = NvidiaLabel(name);
+            bool mobile = Regex.IsMatch(name, "Laptop|Notebook|Max-Q", RegexOptions.IgnoreCase);
+            Match match = Regex.Match(model, @"^GeForce (RTX|GTX|GT) (\d{1,2})\d{2}\b", RegexOptions.IgnoreCase);
+            string series;
+            int type = 1;
+            if (match.Success)
             {
-                if (row["Name"].InnerText != series) continue;
+                string generation = match.Groups[2].Value;
+                if (match.Groups[1].Value.Equals("RTX", StringComparison.OrdinalIgnoreCase))
+                    series = "GeForce RTX " + generation + " Series";
+                else if (generation.Length == 1) series = "GeForce " + generation + "00 Series";
+                else series = "GeForce " + generation + " Series";
+            }
+            else if (Regex.IsMatch(model, @"^GeForce MX\d{3}", RegexOptions.IgnoreCase))
+            {
+                series = "GeForce MX" + Regex.Match(model, @"\d").Value + "00 Series";
+                mobile = true;
+            }
+            else if (Regex.IsMatch(model, @"^(Quadro|RTX |T\d{3,4})", RegexOptions.IgnoreCase))
+            {
+                type = 3;
+                series = model.StartsWith("Quadro RTX") ? "Quadro RTX Series" :
+                    model.StartsWith("Quadro") ? "Quadro Series" :
+                    model.StartsWith("RTX PRO") ? "NVIDIA RTX PRO Series" : "NVIDIA RTX Series";
+            }
+            else return null;
+            var rows = Lookup(2, type);
+            foreach (bool notebook in new[] { mobile, !mobile })
+            foreach (System.Xml.XmlNode row in rows)
+            {
+                string group = row["Name"].InnerText.Trim().Replace("(Notebook)", "(Notebooks)").Replace("GTX 16", "16");
+                if (group != series + (notebook ? " (Notebooks)" : "")) continue;
                 int id = int.Parse(row["Value"].InnerText);
                 foreach (System.Xml.XmlNode gpu in Lookup(3, id))
                 {
-                    string label = Regex.Replace(gpu["Name"].InnerText, @"^NVIDIA\s+", "");
-                    if (model.Equals(label, StringComparison.OrdinalIgnoreCase))
+                    if (model.Equals(NvidiaLabel(gpu["Name"].InnerText), StringComparison.OrdinalIgnoreCase))
                         return "&psid=" + id + "&pfid=" + int.Parse(gpu["Value"].InnerText)
-                            + "&osID=" + (os.Contains("Windows 11") ? "135" : "57");
+                            + "&osID=" + (os == "Windows 11" ? "135" : "57");
                 }
             }
             return null;
@@ -187,22 +216,20 @@ namespace DriversGet
 
         private static DriverInfo GetLatestNvidia()
         {
+            var packages = GpuDrivers.Find(DriverPipeline.Inventory(), delegate { }, true);
+            if (packages.Count == 0) return new DriverInfo { Vendor = Vendor.Nvidia, Note = "No newer matching NVIDIA driver." };
+            var first = packages[0];
+            return new DriverInfo { Vendor = Vendor.Nvidia, DirectDownloadSupported = true,
+                Version = first.Version, DownloadUrl = first.Url, Note = first.Detail };
+        }
+
+        internal static DriverInfo NvidiaFor(string name, string os)
+        {
             DriverInfo info = new DriverInfo { Vendor = Vendor.Nvidia, DirectDownloadSupported = true };
             try
             {
-                string query = null;
-                string adapter = null;
-                foreach (string gpu in SystemInfo.VideoControllers())
-                {
-                    if (gpu.IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) < 0) continue;
-                    if (query != null) throw new InvalidOperationException("Multiple NVIDIA adapters");
-                    adapter = gpu;
-                    if (!WindowsTarget.Current.ModernDesktop) break;
-                    query = GeForceQuery(gpu, WindowsTarget.Current.Product);
-                    if (query == null) break;
-                }
-                if (query == null || !SystemInfo.Is64BitOs || Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE") != "AMD64")
-                    throw new InvalidOperationException("No exact supported GeForce RTX match");
+                string query = GeForceQuery(name, os);
+                if (query == null) throw new InvalidOperationException("No NVIDIA product match for " + name);
                 string url = "https://gfwsl.geforce.com/services_toolkit/services/com/nvidia/services/" +
                     "AjaxDriverService.php?func=DriverManualLookup" + query +
                     "&languageCode=1033&beta=0&isWHQL=1&dltype=-1&dch=1&sort1=0&numberOfResults=1";
@@ -214,8 +241,7 @@ namespace DriversGet
                 if (Uri.TryCreate(download, UriKind.Absolute, out package) && package.Scheme == "https"
                     && package.Host.EndsWith(".nvidia.com", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (!IsNewerGeForce(SystemInfo.DisplayVersion(adapter), version))
-                        throw new InvalidOperationException("No verified newer driver for " + adapter);
+                    if (string.IsNullOrEmpty(version)) throw new InvalidDataException("Missing NVIDIA version");
                     info.Version = version;
                     info.DownloadUrl = download;
                     info.Note = string.IsNullOrEmpty(version)

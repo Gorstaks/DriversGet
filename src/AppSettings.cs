@@ -12,7 +12,8 @@ namespace DriversGet
         public int CheckIntervalHours { get; set; }
         public bool CheckOnStartup { get; set; }
         public bool StartMinimized { get; set; }
-        // Windows Update is the slowest source. When off, only manufacturer sources are checked.
+        // The public catalog sends device IDs separately from Windows Update.
+        public bool UsePublicCatalog { get; set; }
         public bool UseWindowsUpdate { get; set; }
         // Last NVIDIA driver version we told the user about (to avoid repeat nagging).
         public string LastSeenNvidiaVersion { get; set; }
@@ -86,6 +87,9 @@ namespace DriversGet
                         case "UseWindowsUpdate":
                             s.UseWindowsUpdate = ParseBool(val, true);
                             break;
+                        case "UsePublicCatalog":
+                            s.UsePublicCatalog = ParseBool(val, false);
+                            break;
                         case "LastSeenNvidiaVersion":
                             s.LastSeenNvidiaVersion = val;
                             break;
@@ -110,6 +114,7 @@ namespace DriversGet
                 sb.AppendLine("CheckOnStartup=" + (CheckOnStartup ? "true" : "false"));
                 sb.AppendLine("StartMinimized=" + (StartMinimized ? "true" : "false"));
                 sb.AppendLine("UseWindowsUpdate=" + (UseWindowsUpdate ? "true" : "false"));
+                sb.AppendLine("UsePublicCatalog=" + (UsePublicCatalog ? "true" : "false"));
                 sb.AppendLine("LastSeenNvidiaVersion=" + (LastSeenNvidiaVersion ?? ""));
                 File.WriteAllText(ConfigPath(), sb.ToString());
             }

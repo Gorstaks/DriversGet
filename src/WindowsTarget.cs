@@ -113,7 +113,8 @@ namespace DriversGet
         [DllImport("setupapi.dll", CharSet = CharSet.Unicode)]
         private static extern bool SetupGetStringField(ref Context context, uint index, StringBuilder value, uint length, IntPtr required);
 
-        internal static bool Matches(string path, Hardware hardware, Version version, bool missingOnly)
+        internal static bool Matches(string path, Hardware hardware, Version version, bool missingOnly,
+            System.Collections.Generic.List<DeviceRecord> displays = null)
         {
             var target = WindowsTarget.Current;
             if (target.Product == null || target.Architecture == "Unknown") return false;
@@ -137,7 +138,9 @@ namespace DriversGet
                             if (!hardware.Present(id)) continue;
                             if (!hardware.Suitable(id, version, missingOnly) ||
                                 (missingOnly && !target.ExplicitServerSection(active))) return false;
-                            found = true;
+                            if (displays == null || displays.Exists(d => Array.Exists(d.HardwareIds, x =>
+                                string.Equals(x, id, StringComparison.OrdinalIgnoreCase)) || Array.Exists(d.CompatibleIds, x =>
+                                string.Equals(x, id, StringComparison.OrdinalIgnoreCase)))) found = true;
                         }
                     }
                 }

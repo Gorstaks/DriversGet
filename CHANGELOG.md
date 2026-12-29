@@ -1,10 +1,19 @@
 # DriversGet changelog
 
-## [Unreleased](https://github.com/Gorstaks/DriversGet/compare/v0.1.0...main)
+## [Unreleased](https://github.com/Gorstaks/DriversGet/compare/v0.1.1...main)
 
 ## Release history
 
 Dates follow the tagged commits. Each version links to its Git changes.
+
+### [0.1.1](https://github.com/Gorstaks/DriversGet/compare/v0.1.0...v0.1.1) (2026-12-29)
+
+- Detect PCI graphics and 3D controllers even when Windows has only a basic display driver. Resolve direct AMD, NVIDIA and Intel packages per adapter, including notebook and hybrid systems. Group shared downloads.
+- Verify that the intended display adapter has a working replacement driver. Installing a companion audio INF no longer counts as a graphics update.
+- Filter current and older ASUS packages against the relevant hardware. Recheck Windows and catalog offers when earlier updates may have changed installed versions.
+- Make public Microsoft Update Catalog searches opt-in to avoid long rate-limit pauses on normal scans. Windows Update Agent remains independent.
+
+[Release notes](release-notes/v0.1.1.md)
 
 ### [0.1.0](https://github.com/Gorstaks/DriversGet/compare/v0.0.9...v0.1.0) (2026-12-29)
 

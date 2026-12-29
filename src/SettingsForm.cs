@@ -13,6 +13,7 @@ namespace DriversGet
         private CheckBox _checkStartup;
         private CheckBox _startMin;
         private CheckBox _useWu;
+        private CheckBox _catalog;
 
         public SettingsForm(AppSettings settings)
         {
@@ -29,7 +30,7 @@ namespace DriversGet
             MinimizeBox = false;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(580, 372);
+            ClientSize = new Size(580, 404);
 
             Controls.Add(new Label { Text = "Settings", ForeColor = Theme.TextBright, Font = Theme.Font(16f, FontStyle.Bold), AutoSize = true, Location = new Point(22, 16) });
 
@@ -71,9 +72,12 @@ namespace DriversGet
             _useWu = Theme.MakeCheck("Also check Windows Update (slower)", _settings.UseWindowsUpdate);
             _useWu.Location = new Point(24, 262);
             Controls.Add(_useWu);
+            _catalog = Theme.MakeCheck("Search Microsoft Update Catalog (sends hardware IDs)", _settings.UsePublicCatalog);
+            _catalog.Location = new Point(24, 294);
+            Controls.Add(_catalog);
 
             Button ok = Theme.MakeButton("Save", true);
-            ok.Location = new Point(326, 314);
+            ok.Location = new Point(326, 346);
             ok.Size = new Size(110, 40);
             ok.Click += delegate
             {
@@ -82,13 +86,14 @@ namespace DriversGet
                 _settings.CheckOnStartup = _checkStartup.Checked;
                 _settings.StartMinimized = _startMin.Checked;
                 _settings.UseWindowsUpdate = _useWu.Checked;
+                _settings.UsePublicCatalog = _catalog.Checked;
                 DialogResult = DialogResult.OK;
                 Close();
             };
             Controls.Add(ok);
 
             Button cancel = Theme.MakeButton("Cancel", false);
-            cancel.Location = new Point(446, 314);
+            cancel.Location = new Point(446, 346);
             cancel.Size = new Size(110, 40);
             cancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
             Controls.Add(cancel);

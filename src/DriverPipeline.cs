@@ -65,14 +65,16 @@ namespace DriversGet
             }
         }
 
-        internal static bool InstallFolder(string folder, bool missingOnly, Action<string> log)
+        internal static bool InstallFolder(string folder, bool missingOnly, Action<string> log, List<DeviceRecord> displays = null)
         {
             Hardware hardware = Inventory();
             var candidates = new Dictionary<string,Version>();
             foreach (string path in Directory.EnumerateFiles(folder, "*.inf", SearchOption.AllDirectories))
             {
                 if (new FileInfo(path).Length > 16777216) continue;
-                Version version = MatchInf(File.ReadAllText(path), hardware, missingOnly);
+                string text = File.ReadAllText(path);
+                if (displays != null && !Regex.IsMatch(text, @"(?im)^\s*Class\s*=\s*Display\s*(;.*)?$")) continue;
+                Version version = MatchInf(text, hardware, missingOnly);
                 if (version != null) candidates.Add(path, version);
             }
             if (candidates.Count == 0) log("No eligible INF match.");
@@ -80,7 +82,7 @@ namespace DriversGet
             {
                 string path = item.Key;
                 if (MatchInf(File.ReadAllText(path), hardware, missingOnly) == null) continue;
-                if (!InfTarget.Matches(path, hardware, item.Value, missingOnly))
+                if (!InfTarget.Matches(path, hardware, item.Value, missingOnly, displays))
                 {
                     log("No eligible model section for this Windows installation | " + Path.GetFileName(path));
                     continue;

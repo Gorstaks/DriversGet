@@ -53,6 +53,49 @@ $suitable = $hardware.GetMethod('Suitable',36)
 if (!$suitable.Invoke($device,@('HDAUDIO\TEST',[version]'6.0.9888.1',$false))) { throw 'OEM replacement suppressed by Windows version' }
 if ($suitable.Invoke($device,@('HDAUDIO\TEST',[version]'6.0.9888.1',$true))) { throw 'Basic driver treated as missing' }
 Write-Output 'Installed driver, fallback and cleanup checks passed'
+$gpu = $app.GetType('DriversGet.Gpu')
+$graphics = $app.GetType('DriversGet.GpuDrivers')
+$detect = $gpu.GetMethod('Detect',40)
+$active = $graphics.GetMethod('Active',40)
+$id = 'PCI\VEN_10DE&DEV_2F04&SUBSYS_53231462&REV_A1'
+$basic = New-TestDriverRecord $id 'display.inf' '10.0.26100.1'
+$recordType.GetField('Class',36).SetValue($basic,'Display')
+$recordType.GetField('Provider',36).SetValue($basic,'Microsoft')
+$detected = $detect.Invoke($null,@($basic))
+if ($gpu.GetProperty('Id',36).GetValue($detected,$null) -ne '10DE:2F04') { throw 'Basic display PCI identification failed' }
+$audio = New-TestDriverRecord 'PCI\VEN_10DE&DEV_22E9' 'oem2.inf' '1.4.6.3'
+$recordType.GetField('Class',36).SetValue($audio,'MEDIA')
+if ($detect.Invoke($null,@($audio))) { throw 'Audio identified as a GPU' }
+foreach ($unchanged in $basic,$audio) {
+    if ($active.Invoke($null,@($basic,$unchanged,$null))) { throw 'Audio or unchanged display counted as graphics installation' }
+}
+$display = New-TestDriverRecord $id 'oem3.inf' '32.0.16.2147'
+$recordType.GetField('Provider',36).SetValue($display,'NVIDIA')
+$recordType.GetField('Class',36).SetValue($display,'Display')
+if (!$active.Invoke($null,@($basic,$display,[version]'32.0.16.2147'))) { throw 'Active NVIDIA driver missed' }
+if ($active.Invoke($null,@($display,$display,$null))) { throw 'Unchanged NVIDIA driver accepted' }
+$table = '<tr id="devid28A0"><td>Desktop</td></tr><tr id="devid28A0_1028_1234"><td>Notebook</td></tr>'
+if ($graphics.GetMethod('NvidiaModel',40).Invoke($null,@($table,'28A0','12341028')) -ne 'Notebook') { throw 'Notebook subsystem priority lost' }
+$mobile = New-TestDriverRecord 'PCI\VEN_1002&DEV_73F0' '' ''
+$recordType.GetField('CompatibleIds',36).SetValue($mobile,[string[]]@('PCI\CC_030200'))
+if (!$detect.Invoke($null,@($mobile))) { throw 'Unclassified 3D controller missed' }
+if (!$graphics.GetMethod('AmdPage',40).Invoke($null,@('73F0','')).EndsWith('7600m-xt.html')) { throw 'Radeon mobile match failed' }
+foreach ($pair in @(@('56A0','785597/'),@('9A49','864990/'),@('5917','776137/'))) {
+    if (!$graphics.GetMethod('IntelPage',40).Invoke($null,@($pair[0])).StartsWith($pair[1])) { throw 'Wrong Intel GPU family' }
+}
+if ($graphics.GetMethod('IntelPage',40).Invoke($null,@('FFFF'))) { throw 'Unknown ID guessed' }
+$asus = $app.GetType('DriversGet.AsusCatalog')
+$list = [Activator]::CreateInstance($hardware.GetField('Records',36).FieldType)
+$list.Add($basic)
+$list.Add($mobile)
+$list.Add((New-TestDriverRecord 'PCI\VEN_10EC&DEV_8125' 'oem4.inf' '1125.31.50.603'))
+$title = 'RTL 8125 LAN driver 1125.31.50.603'
+$lan = $asus.GetMethod('Targets',40).Invoke($null,@($title,$list))
+if ($lan.Count -ne 1 -or !$asus.GetMethod('Current',40).Invoke($null,@($title,$lan))) { throw 'Installed LAN driver reoffered' }
+if ($asus.GetMethod('Current',40).Invoke($null,@('RTL 8125 LAN driver 1125.31.50.604',$lan))) { throw 'New LAN update hidden' }
+if ($asus.GetMethod('Targets',40).Invoke($null,@('Intel Graphics Accelerator Driver',$list)).Count) { throw 'Absent Intel GPU offered' }
+if ([DriversGet.AppSettings]::new().UsePublicCatalog) { throw 'Public catalog must be opt-in' }
+Write-Output 'PCI GPU, display activation, repeat-offer and catalog default checks passed'
 $pipeline = $app.GetType('DriversGet.DriverPipeline')
 $match = $pipeline.GetMethod('MatchInf',40)
 $inf = "Class=Net" + [Environment]::NewLine + "DriverVer=01/01/2026,1.2.3.11" + [Environment]::NewLine + "%Name%=Install,PCI\TEST"

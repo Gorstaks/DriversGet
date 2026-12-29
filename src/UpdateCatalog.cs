@@ -138,6 +138,7 @@ namespace DriversGet
 
         internal sealed class Device
         {
+            internal DeviceRecord Record;
             internal bool Priority;
             internal string Name;
             internal string[] Ids;
@@ -154,7 +155,7 @@ namespace DriversGet
                 // Include model-specific compatible IDs but avoid generic class matches.
                 ids.AddRange(record.CompatibleIds.Where(id => hardware.Queries.Contains(id)));
                 if (ids.Count != 0)
-                    list.Add(new Device { Priority = record.BasicDriver || record.Problem == 28, Name = string.IsNullOrEmpty(record.Name) ? record.InstanceId : record.Name,
+                    list.Add(new Device { Record = record, Priority = record.BasicDriver || record.Problem == 28, Name = string.IsNullOrEmpty(record.Name) ? record.InstanceId : record.Name,
                         Ids = ids.Distinct(StringComparer.OrdinalIgnoreCase).ToArray() });
             }
             return list;
@@ -236,7 +237,7 @@ namespace DriversGet
         }
 
         // Tries the newest offers until Windows accepts one. Returns true when a restart is needed.
-        internal static bool Install(List<Offer> offers, Action<string> log)
+        internal static bool Install(List<Offer> offers, Action<string> log, List<DeviceRecord> displays = null)
         {
             var target = WindowsTarget.Current;
             foreach (Offer offer in offers.Where(o => !o.DownloadOnly))
@@ -253,7 +254,8 @@ namespace DriversGet
                     {
                         if (message.IndexOf("Package accepted", StringComparison.OrdinalIgnoreCase) >= 0) accepted = true;
                         log(message);
-                    });
+                    }, displays);
+                    if (accepted && !restart) GpuDrivers.VerifyActive(displays, offer.Version, log);
                     if (restart || accepted) return restart;
                 }
                 finally

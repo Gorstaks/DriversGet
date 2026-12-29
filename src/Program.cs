@@ -163,7 +163,7 @@ namespace DriversGet
                     _settings.LastSeenNvidiaVersion = info.Version;
                     _settings.Save();
                     _tray.ShowBalloonTip(5000, "NVIDIA driver available",
-                        "Latest Game Ready driver " + info.Version +
+                          "NVIDIA driver " + info.Version +
                         " is available. Open DriversGet to download.",
                         ToolTipIcon.Info);
                 }

@@ -2,7 +2,7 @@
 
 DriversGet scans Windows hardware, checks for driver packages and can install matching updates. The tray app also provides individual vendor tools.
 
-See the [changelog](CHANGELOG.md) for release history. The full catalog scan, download-only controls and automatic cleanup described below are available starting with 0.1.0.
+See the [changelog](CHANGELOG.md) for release history. Version 0.1.1 adds PCI graphics detection and makes the public Microsoft Update Catalog search optional.
 
 **[Download the portable ZIP](https://github.com/Gorstaks/DriversGet/releases/latest/download/DriversGet-net48.zip)** · [Driver scan](#hardware-scan-and-driver-installation) · [Gaming and repair](#gaming-and-repair) · [Build](#build)
 
@@ -14,7 +14,7 @@ DriversGet is an AnyCPU Windows desktop app targeting **.NET Framework 4.8**. A 
 
 ## Install
 
-The [latest release](https://github.com/Gorstaks/DriversGet/releases/latest) includes the portable ZIP, DriversGet.exe, DriversGet.exe.config and SHA256SUMS.txt. Compare the output of `Get-FileHash .\DriversGet-net48.zip -Algorithm SHA256` with the ZIP entry. GCenter retrieves the EXE and its configuration separately. If a previous attempt reported a missing configuration, refresh GCenter and retry DriversGet. Version 0.1.0 is unsigned. Package managers may take longer to receive updates.
+The [latest release](https://github.com/Gorstaks/DriversGet/releases/latest) includes the portable ZIP, DriversGet.exe, DriversGet.exe.config and SHA256SUMS.txt. Compare the output of `Get-FileHash .\DriversGet-net48.zip -Algorithm SHA256` with the ZIP entry. GCenter retrieves the EXE and its configuration separately. If a previous attempt reported a missing configuration, refresh GCenter and retry DriversGet. Version 0.1.1 is unsigned. Package managers may take longer to receive updates.
 
 ```powershell
 # Scoop
@@ -34,12 +34,25 @@ The scan can take several minutes. **Download listed** saves the packages found 
 
 ### Driver sources
 
-- **NVIDIA** GeForce RTX, **AMD** Radeon RX and **Intel** Wi-Fi, Ethernet and Bluetooth, from the official download pages. Packages are unpacked and each INF is checked for a matching device, a newer version and a valid signature before PnPUtil stages it. Intel Bluetooth is saved as a signed installer for manual setup.
+- **Graphics drivers** come from NVIDIA, AMD and Intel. See [GPU matching](#gpu-matching) for supported families and how to verify activation.
+- **Intel networking** uses the official Wi-Fi, Ethernet and Bluetooth downloads. Intel Bluetooth is saved as a signed installer for manual setup.
 - **Dell Command Update**, when installed, and the matching **ASUS** PRIME, TUF Gaming or ProArt motherboard catalog on Windows 11 x64. ASUS ZIPs require matching SHA-256 checksums.
-- **Microsoft Update Catalog** checks every connected device with a usable hardware ID, including devices with working OEM drivers. Devices without drivers and those using Microsoft basic display, HD audio or Bluetooth drivers go first. Windows build numbers on these fallback drivers do not determine the version order of a vendor driver. For other installed drivers the catalog requires a higher four-part version for the same hardware ID. It ranks the matching results by version and checks architecture when fetching a package. Storage controller packages identified by the catalog title are download-only.
+- **Microsoft Update Catalog** is off by default. To enable it, select **Search Microsoft Update Catalog** in Settings, save and rescan. It checks every connected device with a usable hardware ID, including devices with working OEM drivers. Devices without drivers and those using Microsoft basic display, HD audio or Bluetooth drivers go first. Windows build numbers on these fallback drivers do not determine the version order of a vendor driver. For other installed drivers the catalog requires a higher four-part version for the same hardware ID. It ranks the matching results by version and checks architecture when fetching a package. Storage controller packages identified by the catalog title are download-only.
 - **Windows Update** checks through the Windows Update Agent. **Skip Windows Update** and its Settings switch apply only to that source. The public catalog lookup continues independently.
 
-Public lookups send model information to manufacturers and hardware IDs to Microsoft. DriversGet reuses successful catalog lookups in memory for 15 minutes and checks installed versions again on each scan. If Microsoft limits searches, the app pauses for two minutes before retrying. A partial scan may omit updates. See the log and rescan later. A package that Windows did not accept is marked unchanged and remains eligible for a later scan.
+Manufacturer lookups can send product information to vendors. Enabling the public catalog sends hardware IDs to Microsoft. DriversGet reuses successful catalog lookups in memory for 15 minutes and checks installed versions again on each scan. If Microsoft limits searches, the app pauses for two minutes before retrying. A partial scan may omit updates. See the log and rescan later. A package that Windows did not accept is marked unchanged and remains eligible for a later scan.
+
+### GPU matching
+
+On Windows 10 and 11 x64, DriversGet reads PCI vendor, device and subsystem IDs for display adapters and 3D controllers. It can identify a GPU even when Windows calls it Microsoft Basic Display Adapter. On hybrid laptops and multi-GPU desktops it checks each adapter and groups identical download URLs. Two different drivers can be appropriate for one laptop.
+
+- **NVIDIA (10DE)** uses NVIDIA's PCI model table and Windows product lookup for supported GeForce, notebook, RTX and Quadro models. Only Windows packages are selected.
+- **AMD (1002)** checks Radeon RX and PRO model pages and shared driver branches for recognized mobile, desktop and integrated Radeon IDs.
+- **Intel (8086)** checks the Arc and Core Ultra, 11th–14th generation, or 7th–10th generation Windows graphics package according to the device ID.
+
+PCI detection does not guarantee a direct package. Some IDs are shared across products, and laptop manufacturers may customize drivers. Check your computer maker's support page if a generic driver is unsuitable. Windows Update remains available independently. When a vendor version cannot be compared directly to a Windows driver version, the package may need inspection before eligibility is known.
+
+**Update selected** checks the vendor executable signature and the signed display INF against the intended GPU and Windows model section. If a package cannot be unpacked, use **Download all** for manual setup. A companion audio driver cannot satisfy a graphics update. DriversGet checks the active display driver after installation. If Windows requests a restart, restart and rescan. You can also check **Device Manager → Display adapters → Properties → Driver** for the provider and version.
 
 ### Automatic cleanup after installation
 
@@ -76,7 +89,9 @@ Run `powershell -ExecutionPolicy Bypass -File .\test-versions.ps1` after buildin
 - **System tray** - minimizes to the tray; right-click for Open / Check Now / Settings / Exit.
 - **Periodic check** - checks NVIDIA's latest version on an interval and shows a tray balloon when a newer driver is available.
 - **Settings** - download folder, check interval, check-on-startup, start-minimized, Windows Update on or off. Stored in `%APPDATA%\DriversGet\settings.ini`.
-- **Menu** - Gaming and repair, Settings, install log and links to the NVIDIA, AMD and Intel download pages.## Build
+- **Menu** - Gaming and repair, Settings, install log and links to the NVIDIA, AMD and Intel download pages.
+
+## Build
 
 No Visual Studio, MSBuild, or dotnet SDK required - the app builds with the
 in-box .NET Framework compiler (`csc.exe`).
@@ -115,7 +130,8 @@ src/
   DriverPipeline.cs   Source order, signature checks and installation
   DirectDrivers.cs    Chipmaker download links
   AsusCatalog.cs      Motherboard packages
-  DeviceCatalog.cs    Microsoft Update Catalog
+  UpdateCatalog.cs    Optional Microsoft Update Catalog
+  GpuDrivers.cs       PCI graphics matching and activation checks
   WindowsDriverCatalog.cs  Windows Update Agent
   Packages.cs         Package extraction and Snappy acquisition
   RepairForm.cs       Repair preview, confirmation and signed downloads

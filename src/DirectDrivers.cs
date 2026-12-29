@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Net;
 using System.IO;
@@ -11,12 +11,15 @@ namespace DriversGet
     {
         internal static string RadeonPage(string adapter)
         {
-            var match = Regex.Match(adapter, @"^(?:AMD )?Radeon(?:\(TM\))? RX ([5679])(\d{3})(?: (XT|XTX|GRE))?$", RegexOptions.IgnoreCase);
+            var pro = Regex.Match(adapter, @"^(?:AMD )?Radeon(?:\(TM\))? PRO W([67])(\d{3}M?)$", RegexOptions.IgnoreCase);
+            if (pro.Success) return "https://www.amd.com/en/support/downloads/drivers.html/graphics/radeon-pro/radeon-pro-w"
+                + pro.Groups[1].Value + "000-series/amd-radeon-pro-w" + pro.Groups[1].Value + pro.Groups[2].Value.ToLowerInvariant() + ".html";
+            var match = Regex.Match(adapter, @"^(?:AMD )?Radeon(?:\(TM\))? RX ([5679])(\d{3}[MS]?)(?: (XT|XTX|GRE))?(?: Graphics)?$", RegexOptions.IgnoreCase);
             if (!match.Success) return null;
             string generation = match.Groups[1].Value;
             string suffix = match.Groups[3].Success ? "-" + match.Groups[3].Value.ToLowerInvariant() : "";
             return "https://www.amd.com/en/support/downloads/drivers.html/graphics/radeon-rx/radeon-rx-"
-                + generation + "000-series/amd-radeon-rx-" + generation + match.Groups[2].Value + suffix + ".html";
+                + generation + "000-series/amd-radeon-rx-" + generation + match.Groups[2].Value.ToLowerInvariant() + suffix + ".html";
         }
 
         internal static string RadeonLink(string html, bool eleven)
@@ -24,7 +27,7 @@ namespace DriversGet
             var section = Regex.Match(html, @"Windows " + (eleven ? "11" : "10") +
                 @" - 64-Bit Edition(?<body>.*?)(?=Windows \d+ - |Linux|$)", RegexOptions.Singleline);
             return Regex.Match(section.Groups["body"].Value,
-                @"https://drivers\.amd\.com/drivers/whql-amd-software-adrenalin-edition-[\w.-]+\.exe\b",
+                @"https://drivers\.amd\.com/drivers/(?:whql-amd-software-adrenalin|prographics/amd-software-pro)-edition-[\w.-]+\.exe\b",
                 RegexOptions.IgnoreCase).Value;
         }
 
@@ -71,14 +74,16 @@ namespace DriversGet
             return "";
         }
 
-        private static bool TrySource(Packages packages, string label, Func<string> lookup, Action<string> log)
+        private static bool TrySource(Packages packages, string label, Func<string> lookup, Action<string> log, List<DeviceRecord> displays = null)
         {
             log("Checking " + label);
             try
             {
                 string url = lookup();
                 if (string.IsNullOrEmpty(url)) { log(label + " | no matching direct link"); return false; }
-                return packages.Official(url);
+                bool restart = packages.Official(url, displays);
+                if (!restart) GpuDrivers.VerifyActive(displays, null, log, url);
+                return restart;
             }
             catch (Exception ex) { log(label + " | " + ex.Message); return false; }
         }
@@ -90,6 +95,11 @@ namespace DriversGet
             var hardware = DriverPipeline.Inventory();
             if (WindowsTarget.Current.ModernDesktop)
             {
+                foreach (var gpu in GpuDrivers.Find(hardware, log))
+                {
+                    try { log("Saved graphics package | " + Packages.SaveOfficial(gpu.Url, destination)); }
+                    catch (Exception ex) { log(gpu.Detail + " | " + ex.Message); }
+                }
                 foreach (string type in new[] { "Wi-Fi", "Ethernet", "Bluetooth" })
                 {
                     if ((type == "Wi-Fi" && !hardware.IntelWifi) || (type == "Ethernet" && !hardware.IntelLan) ||
@@ -134,20 +144,8 @@ namespace DriversGet
             string os = WindowsTarget.Current.Product;
             if (!Regex.IsMatch(os, @"Windows (10|11)\b") ||
                 Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE") != "AMD64") return false;
-            var visited = new HashSet<string>();
-            foreach (string adapter in SystemInfo.VideoControllers())
-            {
-                string page = RadeonPage(adapter);
-                if (page != null && visited.Add(page) && TrySource(packages, adapter, delegate {
-                    return RadeonLink(DriverSources.HttpGetString(page), os.Contains("Windows 11"));
-                }, log)) return true;
-                if (adapter.IndexOf("GeForce RTX", StringComparison.OrdinalIgnoreCase) >= 0 && visited.Add("NVIDIA")
-                    && TrySource(packages, adapter, delegate {
-                        var info = DriverSources.GetLatest(Vendor.Nvidia);
-                        if (!info.HasDirectUrl) log(info.Note);
-                        return info.DownloadUrl;
-                    }, log)) return true;
-            }
+            foreach (var gpu in GpuDrivers.Find(hardware, log))
+                if (TrySource(packages, gpu.Detail, () => gpu.Url, log, gpu.Targets)) return true;
             if (hardware.IntelWifi && TrySource(packages, "Intel Wi-Fi", () => IntelPackage("Wi-Fi"), log)) return true;
             if (hardware.IntelLan && TrySource(packages, "Intel Ethernet", () => IntelPackage("Ethernet"), log)) return true;
             if (hardware.IntelBluetooth)

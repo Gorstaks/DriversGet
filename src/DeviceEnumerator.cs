@@ -16,7 +16,8 @@ namespace DriversGet
                 return string.Equals(Provider, "Microsoft", StringComparison.OrdinalIgnoreCase) &&
                     ((Class == "Display" && (InfName == "display.inf" || InfName == "basicdisplay.inf")) ||
                      (Class == "MEDIA" && InfName == "hdaudio.inf") ||
-                     (Class == "Bluetooth" && InfName == "bth.inf"));
+                     (Class == "Bluetooth" && InfName == "bth.inf" && InstanceId != null &&
+                        InstanceId.StartsWith(@"USB\", StringComparison.OrdinalIgnoreCase)));
             }
         }
         internal string[] HardwareIds = new string[0], CompatibleIds = new string[0];

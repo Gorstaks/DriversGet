@@ -44,11 +44,11 @@ namespace DriversGet
         internal readonly CancellationTokenSource Cancel = new CancellationTokenSource();
         internal Action<string> Progress = delegate { };
 
-        internal void Start(bool useWindowsUpdate)
+        internal void Start(bool useWindowsUpdate, bool usePublicCatalog)
         {
             Task.Run(() =>
             {
-                try { Run(useWindowsUpdate); }
+                try { Run(useWindowsUpdate, usePublicCatalog); }
                 catch (Exception ex) { Partial = true; OnLog("Scan stopped | " + ex.Message); }
                 finally { OnPhase("done", true); }
             });
@@ -60,7 +60,7 @@ namespace DriversGet
             catch (Exception ex) { Partial = true; OnLog(label + " | " + ex.Message); }
         }
 
-        private void Run(bool useWindowsUpdate)
+        private void Run(bool useWindowsUpdate, bool usePublicCatalog)
         {
             DriverSources.EnsureTls();
             Hardware.Reset();
@@ -84,13 +84,14 @@ namespace DriversGet
             if (hardware.IntelWifi) tasks.Add(Task.Run(() => Safe("Intel Wi-Fi", () => Intel("Wi-Fi", "Intel Wi-Fi driver", "wifi", true))));
             if (hardware.IntelLan) tasks.Add(Task.Run(() => Safe("Intel Ethernet", () => Intel("Ethernet", "Intel Ethernet driver pack", "ethernet", true))));
             if (hardware.IntelBluetooth) tasks.Add(Task.Run(() => Safe("Intel Bluetooth", () => Intel("Bluetooth", "Intel Bluetooth installer", "bluetooth", false))));
-            var catalog = Task.Run(() =>
+            Task catalog = null;
+            if (usePublicCatalog) catalog = Task.Run(() =>
             {
                 Safe("Update Catalog", () => Catalog(hardware));
                 Progress("");
             });
             tasks.Add(Task.Run(() => Safe("Dell", () => Dell())));
-            tasks.Add(Task.Run(() => Safe("ASUS", () => Asus())));
+            tasks.Add(Task.Run(() => Safe("ASUS", () => Asus(hardware))));
             Task.WaitAll(tasks.ToArray());
             OnPhase("vendors", true);
 
@@ -98,11 +99,15 @@ namespace DriversGet
             if (update != null)
             {
                 CatalogResult result = null;
-                Safe("Windows Update", () => { result = update.Result; });
+                Safe("Windows Update", () =>
+                {
+                    while (!SkipWindowsUpdate && !Cancel.IsCancellationRequested)
+                        if (update.Wait(200)) { result = update.Result; break; }
+                });
                 if (result != null && !SkipWindowsUpdate) Safe("Windows Update", () => Offers(result, hardware));
             }
             OnPhase("update", true);
-            catalog.Wait();
+            if (catalog != null) catalog.Wait();
         }
 
         private void Emit(DriverItem item)
@@ -123,6 +128,8 @@ namespace DriversGet
                 hardware.Compare(d);
                 if (d.SkipReason != null) { OnLog("Skipped | " + d.SkipReason + " | " + d.Title); continue; }
                 CatalogDriver driver = d;
+                var targets = hardware.Records.Where(r => DriversGet.Gpu.Detect(r) != null &&
+                    r.HardwareIds.Concat(r.CompatibleIds).Contains(driver.HardwareId, StringComparer.OrdinalIgnoreCase)).ToList();
                 OnItem(new DriverItem
                 {
                     Title = Regex.Replace(d.Title, @"\s+\[installed:.*\]$", ""),
@@ -141,10 +148,15 @@ namespace DriversGet
                     },
                     Install = log =>
                     {
+                        Version minimum;
+                        if (Version.TryParse(driver.DriverVersion, out minimum) &&
+                            !DriverPipeline.Inventory().Suitable(driver.HardwareId, minimum, false))
+                            throw new NothingToDo("No longer needed after another update.");
                         bool restart;
                         string message = WindowsDriverCatalog.Apply(driver, true, out restart);
                         if (message != "Installed") throw new InvalidOperationException(message);
-                        log("Installed");
+                        if (!restart) GpuDrivers.VerifyActive(targets, minimum, log);
+                        if (targets.Count == 0) log("Installed");
                         return restart;
                     }
                 });
@@ -155,29 +167,17 @@ namespace DriversGet
 
         private void Gpu(Hardware hardware)
         {
-            if (!WindowsTarget.Current.ModernDesktop) return;
-            string os = WindowsTarget.Current.Product;
-            var seen = new HashSet<string>();
-            foreach (DeviceRecord device in hardware.Records)
+            foreach (var gpu in GpuDrivers.Find(hardware, OnLog))
             {
-                if (!string.Equals(device.Class, "Display", StringComparison.OrdinalIgnoreCase) ||
-                    !device.InstanceId.StartsWith("PCI\\", StringComparison.OrdinalIgnoreCase)) continue;
-                string adapter = device.Name;
-                string page = DirectDrivers.RadeonPage(adapter);
-                if (page != null && seen.Add(page))
+                var item = Package(gpu.Title, gpu.Detail, gpu.Source, "display", gpu.Url, gpu.Current, gpu.Version);
+                // Recheck each adapter even if a different adapter used this package.
+                item.Key = "gpu|" + gpu.Url;
+                item.Install = log => Tracked(log, track =>
                 {
-                    string url = DirectDrivers.RadeonLink(DriverSources.HttpGetString(page), os.Contains("Windows 11"));
-                    if (url.Length != 0)
-                        Emit(Package("AMD Radeon Software Adrenalin", adapter, "AMD", "display", url, device.Version, Number(url, @"edition-(\d+(?:\.\d+)+)")));
-                }
-                if (adapter.IndexOf("GeForce RTX", StringComparison.OrdinalIgnoreCase) >= 0 && seen.Add("NVIDIA"))
-                {
-                    DriverInfo info = DriverSources.GetLatest(Vendor.Nvidia);
-                    if (info.HasDirectUrl && (device.BasicDriver || DriverSources.IsNewerGeForce(device.Version, info.Version)))
-                        Emit(Package("NVIDIA Game Ready driver", adapter, "NVIDIA", "display", info.DownloadUrl,
-                            GeForceVersion(device.Version), info.Version));
-                    else OnLog("NVIDIA | " + info.Note);
-                }
+                    using (var packages = new Packages(track))
+                        return packages.Official(gpu.Url, gpu.Targets);
+                }, gpu.Targets, gpu.Url);
+                OnItem(item);
             }
         }
 
@@ -205,6 +205,7 @@ namespace DriversGet
             {
                 List<UpdateCatalog.Offer> offers = device.Offers;
                 UpdateCatalog.Offer top = offers[0];
+                var displays = DriversGet.Gpu.Detect(device.Record) == null ? null : new List<DeviceRecord> { device.Record };
                 string current = hardware.InstalledVersion(device.Ids[0]);
                 // Catalog eligibility was checked against this device's current version.
                 OnItem(new DriverItem
@@ -220,7 +221,10 @@ namespace DriversGet
                     Download = folder => UpdateCatalog.Save(offers, folder),
                     Install = log =>
                     {
-                        if (!top.DownloadOnly) return Tracked(log, track => UpdateCatalog.Install(offers, track));
+                        var fresh = DriverPipeline.Inventory();
+                        var needed = offers.Where(o => device.Ids.Any(id => fresh.Suitable(id, o.Version, false))).ToList();
+                        if (needed.Count == 0) throw new NothingToDo("No longer needed after another update.");
+                        if (!top.DownloadOnly) return Tracked(log, track => UpdateCatalog.Install(needed, track, displays));
                         log("Saved for manual setup | " + UpdateCatalog.Save(offers, AppSettings.Load().DownloadFolder));
                         return false;
                     }
@@ -255,7 +259,7 @@ namespace DriversGet
             }
         }
 
-        private void Asus()
+        private void Asus(Hardware hardware)
         {
             if (WindowsTarget.Current.Product != "Windows 11" ||
                 Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE") != "AMD64") return;
@@ -264,6 +268,9 @@ namespace DriversGet
             foreach (AsusCatalog.Package package in AsusCatalog.Find(model))
             {
                 AsusCatalog.Package p = package;
+                var targets = AsusCatalog.Targets(p.Title, hardware.Records);
+                if (targets != null && (targets.Count == 0 || AsusCatalog.Current(p.Title, targets))) continue;
+                var displays = Classify(p.Title) == "display" ? targets : null;
                 Emit(new DriverItem
                 {
                     Key = "asus|" + p.sha256,
@@ -281,10 +288,10 @@ namespace DriversGet
                         {
                             Directory.CreateDirectory(folder);
                             AsusCatalog.Fetch(p, folder);
-                            return DriverPipeline.InstallFolder(folder, false, track);
+                            return DriverPipeline.InstallFolder(folder, false, track, displays);
                         }
                         finally { try { if (Directory.Exists(folder)) Directory.Delete(folder, true); } catch (Exception) { } }
-                    })
+                    }, displays)
                 });
             }
         }
@@ -308,7 +315,7 @@ namespace DriversGet
 
         // PnPUtil success is only reported through the log, so watch for it.
         // No acceptance means nothing newer applied to this PC.
-        private static bool Tracked(Action<string> log, Func<Action<string>, bool> work)
+        private static bool Tracked(Action<string> log, Func<Action<string>, bool> work, List<DeviceRecord> displays = null, string url = null)
         {
             bool accepted = false;
             Action<string> track = message =>
@@ -317,7 +324,13 @@ namespace DriversGet
                 log(message);
             };
             bool restart = work(track);
-            if (!accepted && !restart) throw new NothingToDo("No eligible driver was accepted");
+            if (!accepted && !restart)
+            {
+                if (displays != null && displays.Count != 0)
+                    throw new NothingToDo("No eligible display INF accepted. Check the log or use the signed vendor installer.");
+                throw new NothingToDo("No eligible driver was accepted");
+            }
+            if (!restart) GpuDrivers.VerifyActive(displays, null, log, url);
             return restart;
         }
 
@@ -507,7 +520,7 @@ namespace DriversGet
                 {
                     bool restart = WithRetry(item, changed);
                     item.State = restart ? ItemState.Restart : ItemState.Done;
-                    if (!restart && item.Key != null && !item.Key.StartsWith("msu|") &&
+                    if (!restart && item.Key != null && !item.Key.StartsWith("msu|") && !item.Key.StartsWith("gpu|") &&
                         !item.Message.StartsWith("Saved for manual setup")) InstalledKeys.Add(item.Key);
                     if (item.Message == "Starting..." || item.Message.Length == 0) item.Message = "Installed";
                     if (restart)

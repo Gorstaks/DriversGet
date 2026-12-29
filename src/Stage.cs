@@ -141,7 +141,7 @@ namespace DriversGet
             });
             engine.OnItem = item => Post(engine, delegate { AddItem(item); });
             engine.OnLog = message => InstallRun.Append("scan | " + message);
-            engine.Start(_settings.UseWindowsUpdate);
+            engine.Start(_settings.UseWindowsUpdate, _settings.UsePublicCatalog);
             Invalidate();
         }
 
@@ -815,6 +815,8 @@ namespace DriversGet
                     F(12.5f, false), Muted, new RectangleF(Pad, by + 8, 560, 20), StringAlignment.Near, StringAlignment.Center);
                 if (_settings.UseWindowsUpdate && _phases.ContainsKey("update") && _phases["update"] == 1)
                     LinkButton(g, "skip", new RectangleF(W - Pad - 220, by + 6, 220, 22), "Skip Windows Update", delegate { _engine.SkipWindowsUpdate = true; _phases["update"] = 2; });
+                else if (_catalogStatus.Length > 0)
+                    LinkButton(g, "stopCatalog", new RectangleF(W - Pad - 220, by + 6, 220, 22), "Stop catalog search", delegate { _engine.Cancel.Cancel(); _engine.Partial = true; });
             }
 
             if (_items.Count == 0)
@@ -941,10 +943,15 @@ namespace DriversGet
                     break;
                 case ItemState.Done:
                     {
+                        if (item.Unchanged)
+                        {
+                            Put(g, "Unchanged", F(13, true), A(Muted, e), rr, StringAlignment.Far, StringAlignment.Center);
+                            break;
+                        }
                         var ok = new RectangleF(rr.Right - 26, r.Y + RowH / 2 - 12, 24, 24);
                         using (var brush = new SolidBrush(A(Good, 0.2f))) g.FillEllipse(brush, ok);
                         Check(g, ok, Good, 1, 2.4f);
-                        Put(g, item.Unchanged ? "Unchanged" : "Done", F(13, true), A(Good, e), new RectangleF(rr.X, r.Y, rr.Width - 36, RowH), StringAlignment.Far, StringAlignment.Center);
+                        Put(g, "Done", F(13, true), A(Good, e), new RectangleF(rr.X, r.Y, rr.Width - 36, RowH), StringAlignment.Far, StringAlignment.Center);
                         break;
                     }
                 case ItemState.Restart:

@@ -68,14 +68,14 @@ namespace DriversGet
                     "256FECA8E274E5DA655E2A284FABAFD9F554365EB164862089DACD4E8276D282");
         }
 
-        private bool Expand(string source, bool missingOnly)
+        private bool Expand(string source, bool missingOnly, List<DeviceRecord> displays = null)
         {
             EnsureExtractor();
             string output = Path.Combine(root, Guid.NewGuid().ToString("N"));
             try
             {
                 RunTool(extractor, "x -y -t7z -o\"" + output + "\" \"" + source + "\"", root);
-                return DriverPipeline.InstallFolder(output, missingOnly, log);
+                return DriverPipeline.InstallFolder(output, missingOnly, log, displays);
             }
             finally { if (Directory.Exists(output)) Directory.Delete(output, true); }
         }
@@ -112,18 +112,21 @@ namespace DriversGet
             catch { File.Delete(path); throw; }
         }
 
-        internal bool Official(string url)
+        internal bool Official(string url, List<DeviceRecord> displays = null)
         {
             Uri uri = new Uri(url);
             log("Downloading " + uri.Segments[uri.Segments.Length - 1]);
-            string file = Path.Combine(root, "vendor.package");
+            string file = Path.Combine(root, displays == null ? "vendor.package" : "graphics.exe");
             string output = Path.Combine(root, "unzipped");
             try
             {
                 FetchOfficial(uri, file);
-                if (!uri.AbsolutePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) return Expand(file, false);
+                if (displays != null)
+                    VerifiedDownloads.Check(file, uri.Host == "drivers.amd.com" ? "Advanced Micro Devices, Inc." :
+                        uri.Host == "downloadmirror.intel.com" ? "Intel Corporation" : "NVIDIA Corporation");
+                if (!uri.AbsolutePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) return Expand(file, false, displays);
                 ZipFile.ExtractToDirectory(file, output);
-                return DriverPipeline.InstallFolder(output, false, log);
+                return DriverPipeline.InstallFolder(output, false, log, displays);
             }
             finally
             {

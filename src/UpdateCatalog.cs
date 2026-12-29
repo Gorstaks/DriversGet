@@ -6,16 +6,11 @@ using System.Linq;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Threading.Tasks;
+using System.Threading;
 
 namespace DriversGet
 {
-    // Microsoft Update Catalog lookups for two groups of devices:
-    // - Realtek devices. Realtek's own site needs an agreement or a captcha, but Realtek
-    //   and the board makers publish the same signed packages here, matched by each
-    //   board's hardware IDs, so this works for any manufacturer.
-    // - Devices with no driver at all (code 28), such as Intel Dynamic Tuning components.
-    // Only those IDs are queried, in parallel, so the lookup takes seconds.
+    // Query each distinct hardware ID once per scan.
     internal static class UpdateCatalog
     {
         private const string Root = "https://www.catalog.update.microsoft.com/";
@@ -24,6 +19,10 @@ namespace DriversGet
         {
             internal string Id, Title;
             internal Version Version;
+            internal bool DownloadOnly
+            {
+                get { return Regex.IsMatch(Title, @"storage|raid|scsiadapter|\bhdc\b|\bvmd\b", RegexOptions.IgnoreCase); }
+            }
         }
 
         private sealed class Client : WebClient
@@ -51,11 +50,44 @@ namespace DriversGet
             return true;
         }
 
-        internal static List<Offer> Search(string id, WindowsTarget target, Hardware hardware)
+        // Reuse successful responses on an immediate rescan. Re-evaluate the installed
+        // version every time, including after installing another package from the batch.
+        private static readonly Dictionary<string, Tuple<DateTime, List<Offer>>> cache =
+            new Dictionary<string, Tuple<DateTime, List<Offer>>>(StringComparer.OrdinalIgnoreCase);
+
+        private static List<Offer> Lookup(string id, WindowsTarget target, CancellationToken token)
         {
+            string key = target + "|" + id;
+            Tuple<DateTime, List<Offer>> entry;
+            lock (cache)
+                if (cache.TryGetValue(key, out entry) && entry.Item1 > DateTime.UtcNow) return entry.Item2;
+            if (token.WaitHandle.WaitOne(900)) token.ThrowIfCancellationRequested();
             string html;
             using (var client = new Client())
-                html = client.DownloadString(Root + "Search.aspx?q=" + Uri.EscapeDataString(id));
+            {
+                try { html = client.DownloadString(Root + "Search.aspx?q=" + Uri.EscapeDataString(id)); }
+                catch (WebException ex)
+                {
+                    var response = ex.Response as HttpWebResponse;
+                    if (response == null || (int)response.StatusCode != 429) throw;
+                    response.Dispose();
+                    throw new RateLimitException();
+                }
+            }
+            var offers = Parse(html, target);
+            lock (cache) cache[key] = Tuple.Create(DateTime.UtcNow.AddMinutes(15), offers);
+            return offers;
+        }
+
+        internal static List<Offer> Parse(string html, WindowsTarget target)
+        {
+            if (html.IndexOf("Too many search requests", StringComparison.OrdinalIgnoreCase) >= 0)
+                throw new RateLimitException();
+            if (!html.Contains("goToDetails(\"") &&
+                html.IndexOf("did not find any results", StringComparison.OrdinalIgnoreCase) < 0 &&
+                html.IndexOf("did not return any results", StringComparison.OrdinalIgnoreCase) < 0 &&
+                html.IndexOf("no results", StringComparison.OrdinalIgnoreCase) < 0)
+                throw new InvalidDataException("Unrecognized catalog response");
             var offers = new List<Offer>();
             foreach (string row in Regex.Split(html, "</tr>", RegexOptions.IgnoreCase))
             {
@@ -65,10 +97,9 @@ namespace DriversGet
                 string title = WebUtility.HtmlDecode(hit.Groups[2].Value.Trim());
                 Version version;
                 if (!target.CatalogMatches(products) || !Cell(row, 3).StartsWith("Drivers") ||
-                    // Storage drivers are never installed automatically: a bad one can stop Windows from booting.
-                    Regex.IsMatch(title, "firmware|bios|extension|storage|raid|scsiadapter|\\bhdc\\b|preview|beta", RegexOptions.IgnoreCase)
-                    || !Version.TryParse(Cell(row, 5), out version) || version.Revision < 0
-                    || !hardware.Suitable(id, version, false)) continue;
+                    // Storage offers are download-only in the results list.
+                    Regex.IsMatch(title, "firmware|bios|extension|preview|beta", RegexOptions.IgnoreCase)
+                    || !Version.TryParse(Cell(row, 5), out version) || version.Revision < 0) continue;
                 offers.Add(new Offer { Id = hit.Groups[1].Value, Title = title, Version = version });
             }
             return offers.OrderByDescending(x => x.Version).ToList();
@@ -103,31 +134,27 @@ namespace DriversGet
                 throw new InvalidDataException("CAB extraction failed");
         }
 
+        private sealed class RateLimitException : Exception { }
+
         internal sealed class Device
         {
+            internal bool Priority;
             internal string Name;
             internal string[] Ids;
             internal List<Offer> Offers;
         }
 
-        // Realtek devices plus devices that have no driver, each with the IDs worth querying.
+        // Include inbox fallback drivers even though Device Manager reports no error.
         internal static List<Device> Candidates(Hardware hardware)
         {
             var list = new List<Device>();
             foreach (DeviceRecord record in hardware.Records)
             {
-                var ids = new List<string>();
-                if (record.Problem == 28)
-                {
-                    ids.AddRange(record.HardwareIds.Take(2));
-                    // Board-specific IDs often have no listing; the plain vendor/device ID usually does.
-                    ids.AddRange(record.CompatibleIds.Where(id => Regex.IsMatch(id, @"^PCI\\VEN_\w{4}&DEV_\w{4}(&REV_\w{2})?$", RegexOptions.IgnoreCase)).Take(2));
-                }
-                foreach (string id in record.HardwareIds)
-                    if (hardware.Queries.Contains(id) && Regex.IsMatch(id, @"(?:VEN_10EC&DEV_|VID_0BDA&PID_)", RegexOptions.IgnoreCase))
-                        ids.Add(id);
+                var ids = record.HardwareIds.Where(id => !string.IsNullOrWhiteSpace(id)).ToList();
+                // Include model-specific compatible IDs but avoid generic class matches.
+                ids.AddRange(record.CompatibleIds.Where(id => hardware.Queries.Contains(id)));
                 if (ids.Count != 0)
-                    list.Add(new Device { Name = string.IsNullOrEmpty(record.Name) ? record.InstanceId : record.Name,
+                    list.Add(new Device { Priority = record.BasicDriver || record.Problem == 28, Name = string.IsNullOrEmpty(record.Name) ? record.InstanceId : record.Name,
                         Ids = ids.Distinct(StringComparer.OrdinalIgnoreCase).ToArray() });
             }
             return list;
@@ -135,43 +162,84 @@ namespace DriversGet
 
         // Fills Offers (newest first) for each device and returns the devices that have one.
         // Devices that share the same best package are listed once.
-        internal static List<Device> Find(Hardware hardware, Action<string> log)
+        internal static IEnumerable<Device> Find(Hardware hardware, Action<string> log, Action<string> progress, CancellationToken token)
         {
-            var result = new List<Device>();
             var target = WindowsTarget.Current;
-            if (target.Product == null || target.Architecture == "Unknown") return result;
-            // .NET Framework allows only 2 connections per host by default.
-            if (ServicePointManager.DefaultConnectionLimit < 8) ServicePointManager.DefaultConnectionLimit = 8;
-            var devices = Candidates(hardware);
-            var ids = devices.SelectMany(d => d.Ids).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (target.Product == null || target.Architecture == "Unknown") yield break;
+            var devices = Candidates(hardware).OrderByDescending(d => d.Priority).ToList();
             var found = new Dictionary<string, List<Offer>>(StringComparer.OrdinalIgnoreCase);
-            Parallel.ForEach(ids, new ParallelOptions { MaxDegreeOfParallelism = 6 }, id =>
-            {
-                List<Offer> offers;
-                try { offers = Search(id, target, hardware); }
-                catch (Exception ex) { log("Update Catalog | " + id + " | " + ex.Message); offers = new List<Offer>(); }
-                lock (found) found[id] = offers;
-            });
             var seen = new HashSet<string>();
+            int count = 0;
             foreach (Device device in devices)
             {
+                string status = "Checking Microsoft Update Catalog  " + (++count) + " / " + devices.Count;
+                progress(status);
+                foreach (string id in device.Ids)
+                {
+                    if (found.ContainsKey(id)) continue;
+                    for (int attempt = 0; ; attempt++)
+                    {
+                        if (token.IsCancellationRequested) yield break;
+                        try
+                        {
+                            found[id] = Lookup(id, target, token)
+                                .Where(o => hardware.Suitable(id, o.Version, false)).ToList();
+                            break;
+                        }
+                        catch (OperationCanceledException) { yield break; }
+                        catch (RateLimitException)
+                        {
+                            if (attempt >= 2) throw new InvalidOperationException("Catalog rate limit. Scan incomplete.");
+                            progress("Microsoft rate limit. Retrying in two minutes.");
+                            if (token.WaitHandle.WaitOne(120000)) yield break;
+                            progress(status);
+                        }
+                        catch (Exception ex)
+                        {
+                            if (attempt == 0 && ex is WebException) continue;
+                            log("Update Catalog | " + id + " | " + ex.Message);
+                            found[id] = new List<Offer>();
+                            break;
+                        }
+                    }
+                }
                 bool realtek = device.Ids.Any(id => Regex.IsMatch(id, @"(?:VEN_10EC&DEV_|VID_0BDA&PID_)", RegexOptions.IgnoreCase));
-                var offers = device.Ids.SelectMany(id => found.ContainsKey(id) ? found[id] : new List<Offer>())
+                var offers = device.Ids.SelectMany(id => found[id])
                     .Where(o => !realtek || Regex.IsMatch(o.Title, @"\bRealtek\b", RegexOptions.IgnoreCase))
                     .GroupBy(o => o.Id).Select(g => g.First())
                     .OrderByDescending(o => o.Version).ToList();
                 if (offers.Count == 0 || !seen.Add(offers[0].Id)) continue;
                 device.Offers = offers;
-                result.Add(device);
+                yield return device;
             }
-            return result;
+        }
+
+        internal static string Save(List<Offer> offers, string folder)
+        {
+            Directory.CreateDirectory(folder);
+            foreach (Offer offer in offers)
+            {
+                string url = Url(offer.Id, WindowsTarget.Current.Architecture);
+                if (url.Length == 0) continue;
+                string path = Path.Combine(folder, offer.Id + ".cab");
+                string temp = path + "." + Guid.NewGuid().ToString("N") + ".part";
+                try
+                {
+                    using (var client = new Client()) client.DownloadFile(url, temp);
+                    if (File.Exists(path)) File.Replace(temp, path, null);
+                    else File.Move(temp, path);
+                    return path;
+                }
+                finally { if (File.Exists(temp)) File.Delete(temp); }
+            }
+            throw new InvalidOperationException("No compatible catalog download found.");
         }
 
         // Tries the newest offers until Windows accepts one. Returns true when a restart is needed.
         internal static bool Install(List<Offer> offers, Action<string> log)
         {
             var target = WindowsTarget.Current;
-            foreach (Offer offer in offers.Take(3))
+            foreach (Offer offer in offers.Where(o => !o.DownloadOnly))
             {
                 string folder = Path.Combine(Path.GetTempPath(), "DriversGet-" + Guid.NewGuid().ToString("N"));
                 try

@@ -7,7 +7,18 @@ namespace DriversGet
 {
     internal sealed class DeviceRecord
     {
-        internal string InstanceId, Name, Class, Provider, Version;
+        internal string InstanceId, Name, Class, Provider, Version, InfName;
+
+        internal bool BasicDriver
+        {
+            get
+            {
+                return string.Equals(Provider, "Microsoft", StringComparison.OrdinalIgnoreCase) &&
+                    ((Class == "Display" && (InfName == "display.inf" || InfName == "basicdisplay.inf")) ||
+                     (Class == "MEDIA" && InfName == "hdaudio.inf") ||
+                     (Class == "Bluetooth" && InfName == "bth.inf"));
+            }
+        }
         internal string[] HardwareIds = new string[0], CompatibleIds = new string[0];
         internal int Problem;
     }
@@ -53,6 +64,7 @@ namespace DriversGet
         private static readonly PropKey Description = new PropKey(DeviceKey, 2);
         private static readonly PropKey ClassName = new PropKey(DeviceKey, 9);
         private static readonly PropKey FriendlyName = new PropKey(DeviceKey, 14);
+        private static readonly PropKey DriverInfPath = new PropKey(DriverKey, 5);
         private static readonly PropKey DriverVersion = new PropKey(DriverKey, 3);
         private static readonly PropKey DriverProvider = new PropKey(DriverKey, 9);
         private static readonly PropKey ProblemCode = new PropKey("4340a6c5-93fa-4706-972c-7b648008a5a7", 3);
@@ -89,10 +101,12 @@ namespace DriversGet
         }
 
         // DIGCF_PRESENT | DIGCF_ALLCLASSES
-        internal static List<DeviceRecord> Present()
+        internal static List<DeviceRecord> Present() { return Enumerate(false); }
+
+        internal static List<DeviceRecord> Enumerate(bool includeDisconnected)
         {
             var result = new List<DeviceRecord>();
-            IntPtr set = SetupDiGetClassDevsW(IntPtr.Zero, null, IntPtr.Zero, 2 | 4);
+            IntPtr set = SetupDiGetClassDevsW(IntPtr.Zero, null, IntPtr.Zero, includeDisconnected ? 4u : 6u);
             if (set == new IntPtr(-1)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
             try
             {
@@ -103,13 +117,18 @@ namespace DriversGet
                 {
                     uint required;
                     id.Length = 0;
-                    if (!SetupDiGetDeviceInstanceIdW(set, ref data, id, (uint)id.Capacity, out required)) continue;
+                    if (!SetupDiGetDeviceInstanceIdW(set, ref data, id, (uint)id.Capacity, out required))
+                    {
+                        if (includeDisconnected) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+                        continue;
+                    }
                     var record = new DeviceRecord { InstanceId = id.ToString() };
                     record.HardwareIds = Strings(Read(set, ref data, HardwareIds, out type));
                     record.CompatibleIds = Strings(Read(set, ref data, CompatibleIds, out type));
                     record.Name = First(Read(set, ref data, FriendlyName, out type));
                     if (record.Name.Length == 0) record.Name = First(Read(set, ref data, Description, out type));
                     record.Class = First(Read(set, ref data, ClassName, out type));
+                    record.InfName = First(Read(set, ref data, DriverInfPath, out type)).ToLowerInvariant();
                     record.Provider = First(Read(set, ref data, DriverProvider, out type));
                     string version = First(Read(set, ref data, DriverVersion, out type));
                     record.Version = version.Length == 0 ? null : version;
@@ -117,6 +136,8 @@ namespace DriversGet
                     record.Problem = problem != null && problem.Length >= 4 ? BitConverter.ToInt32(problem, 0) : 0;
                     result.Add(record);
                 }
+                int error = Marshal.GetLastWin32Error();
+                if (includeDisconnected && error != 259) throw new System.ComponentModel.Win32Exception(error);
             }
             finally { SetupDiDestroyDeviceInfoList(set); }
             return result;

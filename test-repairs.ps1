@@ -1,6 +1,7 @@
 ﻿# Read-only regression tests. No network, installation, removal, or display writes.
+param([string]$OutDir = (Join-Path $PSScriptRoot 'bin'))
 $ErrorActionPreference = 'Stop'
-$app = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'bin\DriversGet.exe')))
+$app = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $OutDir 'DriversGet.exe')))
 function Get-RepairSnapshot {
     $drivers = Get-CimInstance Win32_PnPSignedDriver | Select-Object DeviceID, DriverVersion, InfName | Sort-Object DeviceID, InfName
     $displays = Get-CimInstance Win32_VideoController | Select-Object Name,CurrentHorizontalResolution,CurrentVerticalResolution,CurrentRefreshRate

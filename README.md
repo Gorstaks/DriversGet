@@ -2,6 +2,8 @@
 
 DriversGet scans Windows hardware, checks for driver packages and can install matching updates. The tray app also provides individual vendor tools.
 
+See the [changelog](CHANGELOG.md) for release history. The full catalog scan, download-only controls and automatic cleanup described below are available in the source build after 0.0.9.
+
 **[Download the portable ZIP](https://github.com/Gorstaks/DriversGet/releases/latest/download/DriversGet-net48.zip)** · [Driver scan](#hardware-scan-and-driver-installation) · [Gaming and repair](#gaming-and-repair) · [Build](#build)
 
 Extract both files into one folder and run **DriversGet.exe**. Wait for the scan, review the list and choose **Update selected**. **Gaming and repair** is in the menu and starts with a read-only preview.
@@ -28,13 +30,23 @@ Update with `scoop update gorstaks/driversget` or `choco upgrade gorstaks-driver
 ## Hardware scan and driver installation
 DriversGet scans when it starts. It reads connected hardware directly from SetupAPI (tens of milliseconds), then checks sources in parallel and lists every update with a checkbox. Choose **Update selected** to install the checked rows one at a time. Installing needs administrator rights, so the app asks for elevation at launch. The full install log is at `%LOCALAPPDATA%\DriversGet\last-run.log`.
 
-Sources:
+The scan can take several minutes. **Download listed** saves the packages found so far. Once the scan finishes, **Download all** saves all available packages regardless of checkboxes. Neither action installs or removes drivers. Vendor and catalog packages go to the configured download folder. Windows Update uses its own cache. Dell Command Update runs separately. The log records saved paths and errors.
+
+### Driver sources
+
 - **NVIDIA** GeForce RTX, **AMD** Radeon RX and **Intel** Wi-Fi, Ethernet and Bluetooth, from the official download pages. Packages are unpacked and each INF is checked for a matching device, a newer version and a valid signature before PnPUtil stages it. Intel Bluetooth is saved as a signed installer for manual setup.
 - **Dell Command Update**, when installed, and the matching **ASUS** PRIME, TUF Gaming or ProArt motherboard catalog on Windows 11 x64. ASUS ZIPs require matching SHA-256 checksums.
-- **Microsoft Update Catalog** for Realtek audio, LAN and card reader drivers and for any device that has no driver (code 28), such as Intel Dynamic Tuning components. Realtek's own site needs an agreement or captcha, but Realtek and the board makers publish the same signed packages to the catalog, so this works for any motherboard or laptop brand. Only those hardware IDs are sent, in parallel, which takes a few seconds. Storage controller drivers (RAID, Intel RST/VMD) are never installed automatically, because a bad one can stop Windows from booting. Get those from your board maker.
-- **Windows Update**, queried through the Windows Update Agent. This is the slowest source, so it runs in the background and rows appear as it answers. Use **Skip Windows Update** in the window, or turn it off in Settings.
+- **Microsoft Update Catalog** checks every connected device with a usable hardware ID, including devices with working OEM drivers. Devices without drivers and those using Microsoft basic display, HD audio or Bluetooth drivers go first. Windows build numbers on these fallback drivers do not determine the version order of a vendor driver. For other installed drivers the catalog requires a higher four-part version for the same hardware ID. It ranks the matching results by version and checks architecture when fetching a package. Storage controller packages identified by the catalog title are download-only.
+- **Windows Update** checks through the Windows Update Agent. **Skip Windows Update** and its Settings switch apply only to that source. The public catalog lookup continues independently.
 
-The full Microsoft Update Catalog lookup for every device and the Snappy last-resort download were removed in 0.0.3. Public lookups send model information to the manufacturers and hardware IDs to Microsoft.
+Public lookups send model information to manufacturers and hardware IDs to Microsoft. DriversGet reuses successful catalog lookups in memory for 15 minutes and checks installed versions again on each scan. If Microsoft limits searches, the app pauses for two minutes before retrying. A partial scan may omit updates. See the log and rescan later. A package that Windows did not accept is marked unchanged and remains eligible for a later scan.
+
+### Automatic cleanup after installation
+
+After a successful **Update selected** batch on Windows build 14393 or later, DriversGet checks whether a newer OEM driver is active on the same healthy device. It skips cleanup on a failed batch or restart request. It keeps packages referenced by other devices, including disconnected ones. Before deleting an unused superseded OEM package, it exports a backup under `%LOCALAPPDATA%\DriversGet\DriverBackups`, verifies the INF hash and checks device bindings again. PnPUtil runs without force or uninstall options. Automatic cleanup may remove the previous rollback version from the Driver Store. Keep the backup for manual recovery.
+
+Restart when requested and rescan to find any child devices exposed by a new driver. The separate cleanup tool in **Gaming and repair** has its own selection and rollback rules.
+
 ### Gaming and repair
 
 Open **Gaming and repair** or launch `DriversGet.exe --repair`. The first scan is read-only. Nothing is selected. **Review as admin** starts a fresh preview under elevation. Check individual proposals and choose **Apply selected** to confirm a live run. **More tools** contains separate manual setup and Windows shortcuts.

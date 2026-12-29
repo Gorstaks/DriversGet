@@ -48,6 +48,7 @@ namespace DriversGet
 
         private Mode _mode = Mode.Scan;
         private ScanEngine _engine;
+        private string _catalogStatus = "";
         private double _last, _scanStart, _resultsStart;
         private float _sweep, _fade = 1, _countShown, _scroll, _scrollTarget, _progress, _cardScan;
         private int _devices, _blips;
@@ -85,6 +86,7 @@ namespace DriversGet
         {
             if (disposing)
             {
+                if (_engine != null) _engine.Cancel.Cancel();
                 _timer.Dispose();
                 foreach (Font f in _fonts.Values) f.Dispose();
                 _fonts.Clear();
@@ -116,6 +118,9 @@ namespace DriversGet
 
         internal void StartScan()
         {
+            if (_installing) return;
+            if (_engine != null) _engine.Cancel.Cancel();
+            _catalogStatus = "";
             _items.Clear();
             _batch = new List<DriverItem>();
             _phases["hardware"] = 0; _phases["vendors"] = 0; _phases["update"] = 0;
@@ -126,6 +131,7 @@ namespace DriversGet
             _scanStart = _clock.Elapsed.TotalSeconds;
             _system = WindowsTarget.Current.ToString();
             ScanEngine engine = _engine = new ScanEngine();
+            engine.Progress = message => Post(engine, delegate { _catalogStatus = message; });
             engine.OnDevices = n => Post(engine, delegate { _devices = n; });
             engine.OnPhase = (name, finished) => Post(engine, delegate
             {
@@ -167,7 +173,7 @@ namespace DriversGet
         private void AddItem(DriverItem item)
         {
             foreach (DriverItem other in _items)
-                if (other.Title == item.Title && other.Offered == item.Offered && other.Source == item.Source) return;
+                if (other.Key == item.Key && other.Detail == item.Detail && other.Title == item.Title && other.Offered == item.Offered && other.Source == item.Source) return;
             item.CheckAnim = item.Checked ? 1 : 0;
             int index = 0;
             while (index < _items.Count && (Rank(_items[index].Kind) < Rank(item.Kind) ||
@@ -369,6 +375,54 @@ namespace DriversGet
             return _items.Where(i => i.State == ItemState.Ready || i.State == ItemState.Failed);
         }
 
+        private bool _downloading;
+
+        private void DownloadAll()
+        {
+            if (_installing) return;
+            var items = Selectable().Where(i => i.Download != null).ToList();
+            if (items.Count == 0) return;
+            string folder = _settings.DownloadFolder;
+            if (Theme.Ask(FindForm(), "Download " + items.Count + " packages without installing?\n\nCatalog packages go to " +
+                folder + ". Vendor packages go there too. Windows Update uses its own cache. Dell Command Update runs separately.",
+                "DriversGet", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            _downloading = _installing = true;
+            _installDone = false;
+            _batch = items;
+            _progress = 0;
+            foreach (var item in items) item.State = ItemState.Queued;
+            Task.Run(() =>
+            {
+                foreach (var item in items)
+                {
+                    item.State = ItemState.Working;
+                    item.Message = "Downloading...";
+                    try
+                    {
+                        item.Message = "Saved | " + item.Download(folder);
+                        item.State = ItemState.Done;
+                    }
+                    catch (Exception ex)
+                    {
+                        item.Message = "Download failed | " + ex.Message;
+                        item.State = ItemState.Failed;
+                    }
+                    InstallRun.Append(item.Title + " | " + item.Message);
+                    Post(delegate { Invalidate(); });
+                }
+                Post(delegate
+                {
+                    int saved = items.Count(i => i.State == ItemState.Done);
+                    foreach (var item in items.Where(i => i.State == ItemState.Done)) item.State = ItemState.Ready;
+                    _batch = new List<DriverItem>();
+                    _downloading = _installing = false;
+                    Invalidate();
+                    Theme.Ask(FindForm(), saved + " downloaded, " + (items.Count - saved) +
+                        " failed. No drivers were installed. See the log for details.", "DriversGet", MessageBoxButtons.OK);
+                });
+            });
+        }
+
         private void BeginInstall()
         {
             List<DriverItem> batch = Selectable().Where(i => i.Checked).ToList();
@@ -380,7 +434,7 @@ namespace DriversGet
                 return;
             }
             if (Theme.Ask(FindForm(), "Install " + batch.Count + " driver update" + (batch.Count == 1 ? "" : "s") +
-                "?\n\nSave your work first. The screen or network may flicker, and Windows may ask for a restart.",
+                "?\n\nUnused OEM drivers replaced by newer versions will be removed. This can prevent rollback. Save your work first. Windows may ask for a restart.",
                 "DriversGet", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
             foreach (DriverItem item in batch) { item.State = ItemState.Queued; item.Message = "Waiting"; }
             _batch = batch;
@@ -544,6 +598,8 @@ namespace DriversGet
             Button(g, "menu", new RectangleF(x, 20, 44, 44), "", _iconFont != null ? "\uE700" : "=", false, true, delegate { ShowMenu(PointToScreen(new Point((int)((x + 44) * Dpi), (int)(64 * Dpi)))); });
             if (_mode == Mode.Results && !_installing)
                 Button(g, "rescan", new RectangleF(x - 140, 20, 128, 44), "Rescan", _iconFont != null ? "\uE72C" : "", false, true, StartScan);
+            if (_mode == Mode.Results && !_installing && !_restart && Selectable().Any(i => i.Download != null))
+                Button(g, "download", new RectangleF(x - 308, 20, 156, 44), _scanDone ? "Download all" : "Download listed", "", false, true, DownloadAll);
         }
 
         // ---- buttons ------------------------------------------------------
@@ -711,13 +767,14 @@ namespace DriversGet
             string number = ((int)Math.Round(_countShown)).ToString();
             Put(g, number, F(56, true), Ink, new RectangleF(Pad, top, 120, 70), StringAlignment.Near, StringAlignment.Center);
             float nw = g.MeasureString(number, F(56, true)).Width - 8;
-            string headline = _installing ? "Installing drivers" : _installDone ? "Install finished" :
+            string headline = _downloading ? "Downloading drivers" : _installing ? "Installing drivers" : _installDone ? "Install finished" :
                 _items.Count == 1 ? "driver update available" : "driver updates available";
-            if (_items.Count == 0 && _scanDone) headline = "Everything is up to date";
+            if (_items.Count == 0 && _scanDone) headline = "No updates found";
+            if (_scanDone && _engine.Partial && !_installing && !_installDone) headline = "Partial scan - check the log";
             Put(g, headline, F(22, true), Ink, new RectangleF(Pad + nw + 10, top + 6, 520, 30), StringAlignment.Near, StringAlignment.Center);
             string detail;
             if (_installing) detail = ok + bad + " of " + _batch.Count + " done";
-            else if (_installDone) detail = ok + " installed" + (bad > 0 ? ", " + bad + " failed" : "") + (_restart ? ". Restart Windows to finish." : ".");
+            else if (_installDone) detail = (ok - _batch.Count(i => i.Unchanged)) + " completed, " + _batch.Count(i => i.Unchanged) + " unchanged" + (bad > 0 ? ", " + bad + " failed" : "") + (_restart ? ". Restart Windows." : ". Rescan for new devices.");
             else if (_items.Count == 0) detail = _scanDone ? "No newer drivers were found for this PC." : "Still checking...";
             else detail = selected + " of " + rows.Count + " selected" + (mb > 0.5 ? "  |  about " + (mb >= 1024 ? (mb / 1024).ToString("0.0") + " GB" : mb.ToString("0") + " MB") : "");
             Put(g, detail, F(14, false), _installDone && bad > 0 ? Warn : Muted, new RectangleF(Pad + nw + 10, top + 38, 560, 24), StringAlignment.Near, StringAlignment.Center);
@@ -754,10 +811,10 @@ namespace DriversGet
                 using (var brush = new LinearGradientBrush(new RectangleF(Pad + pos, by, seg, 4), Accent1, Accent2, 0f))
                     FillRound(g, brush, new RectangleF(Pad + pos, by, seg, 4), 2);
                 g.ResetClip();
-                Put(g, _settings.UseWindowsUpdate && _phases.ContainsKey("update") && _phases["update"] == 1 ? "Still checking Windows Update. Results appear as they arrive." : "Still checking...",
+                Put(g, _catalogStatus.Length > 0 ? _catalogStatus : "Still checking Windows Update...",
                     F(12.5f, false), Muted, new RectangleF(Pad, by + 8, 560, 20), StringAlignment.Near, StringAlignment.Center);
                 if (_settings.UseWindowsUpdate && _phases.ContainsKey("update") && _phases["update"] == 1)
-                    LinkButton(g, "skip", new RectangleF(W - Pad - 220, by + 6, 220, 22), "Skip Windows Update", delegate { if (_engine != null) _engine.SkipWindowsUpdate = true; _scanDone = true; });
+                    LinkButton(g, "skip", new RectangleF(W - Pad - 220, by + 6, 220, 22), "Skip Windows Update", delegate { _engine.SkipWindowsUpdate = true; _phases["update"] = 2; });
             }
 
             if (_items.Count == 0)
@@ -795,7 +852,7 @@ namespace DriversGet
             using (var pen = new Pen(A(Good, grow), 4f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                 g.DrawArc(pen, ring, -90, 360 * grow);
             Check(g, new RectangleF(cx - 36, cy - 36, 72, 72), Good, Ease((float)((t - _resultsStart - 0.3) / 0.6)), 6f);
-            Put(g, "Your drivers are up to date", F(20, true), Ink, new RectangleF(0, cy + 84, W, 32), StringAlignment.Center, StringAlignment.Center);
+            Put(g, "No matching updates found in the sources checked", F(20, true), Ink, new RectangleF(0, cy + 84, W, 32), StringAlignment.Center, StringAlignment.Center);
         }
 
         private void DrawInstallBar(Graphics g, RectangleF r)
@@ -806,7 +863,7 @@ namespace DriversGet
             g.ResetClip();
             using (var pen = new Pen(Edge, 1.2f)) DrawRound(g, pen, r, 14);
             int done = _batch.Count(i => i.State == ItemState.Done || i.State == ItemState.Failed || i.State == ItemState.Restart);
-            Put(g, "Installing " + Math.Min(done + 1, _batch.Count) + " of " + _batch.Count, F(15, true), Ink, r, StringAlignment.Center, StringAlignment.Center);
+            Put(g, (_downloading ? "Downloading " : "Installing ") + Math.Min(done + 1, _batch.Count) + " of " + _batch.Count, F(15, true), Ink, r, StringAlignment.Center, StringAlignment.Center);
         }
 
         private void LinkButton(Graphics g, string id, RectangleF r, string text, Action click)
@@ -876,7 +933,7 @@ namespace DriversGet
                         using (var pen = new Pen(A(Accent2, 0.2f * e), 2.6f)) g.DrawEllipse(pen, spin);
                         using (var pen = new Pen(Accent2, 2.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                             g.DrawArc(pen, spin, (float)(t * 480 % 360), 110);
-                        Put(g, "Installing", F(13, true), A(Accent2, e), new RectangleF(rr.X, r.Y, rr.Width - 36, RowH), StringAlignment.Far, StringAlignment.Center);
+                        Put(g, _downloading ? "Downloading" : "Installing", F(13, true), A(Accent2, e), new RectangleF(rr.X, r.Y, rr.Width - 36, RowH), StringAlignment.Far, StringAlignment.Center);
                         break;
                     }
                 case ItemState.Queued:
@@ -887,7 +944,7 @@ namespace DriversGet
                         var ok = new RectangleF(rr.Right - 26, r.Y + RowH / 2 - 12, 24, 24);
                         using (var brush = new SolidBrush(A(Good, 0.2f))) g.FillEllipse(brush, ok);
                         Check(g, ok, Good, 1, 2.4f);
-                        Put(g, "Done", F(13, true), A(Good, e), new RectangleF(rr.X, r.Y, rr.Width - 36, RowH), StringAlignment.Far, StringAlignment.Center);
+                        Put(g, item.Unchanged ? "Unchanged" : "Done", F(13, true), A(Good, e), new RectangleF(rr.X, r.Y, rr.Width - 36, RowH), StringAlignment.Far, StringAlignment.Center);
                         break;
                     }
                 case ItemState.Restart:

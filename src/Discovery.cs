@@ -23,7 +23,8 @@ namespace DriversGet
         internal string Key; // identifies the package; set once it installs so rescans hide it
         internal string Title = "", Detail = "", Source = "", Kind = "other", Current = "", Offered = "", Message = "";
         internal double SizeMb;
-        internal bool Checked;
+        internal bool Checked, Unchanged;
+        internal Func<string, string> Download;
         internal ItemState State;
         internal Func<Action<string>, bool> Install; // returns true when Windows needs a restart
 
@@ -39,14 +40,16 @@ namespace DriversGet
         internal Action<int> OnDevices = delegate { };
         internal Action<string, bool> OnPhase = delegate { };   // phase name, finished
         internal Action<string> OnLog = delegate { };
-        internal volatile bool SkipWindowsUpdate;
+        internal volatile bool SkipWindowsUpdate, Partial;
+        internal readonly CancellationTokenSource Cancel = new CancellationTokenSource();
+        internal Action<string> Progress = delegate { };
 
         internal void Start(bool useWindowsUpdate)
         {
             Task.Run(() =>
             {
                 try { Run(useWindowsUpdate); }
-                catch (Exception ex) { OnLog("Scan stopped | " + ex.Message); }
+                catch (Exception ex) { Partial = true; OnLog("Scan stopped | " + ex.Message); }
                 finally { OnPhase("done", true); }
             });
         }
@@ -54,7 +57,7 @@ namespace DriversGet
         private void Safe(string label, Action work)
         {
             try { work(); }
-            catch (Exception ex) { OnLog(label + " | " + ex.Message); }
+            catch (Exception ex) { Partial = true; OnLog(label + " | " + ex.Message); }
         }
 
         private void Run(bool useWindowsUpdate)
@@ -70,8 +73,8 @@ namespace DriversGet
             OnPhase("hardware", false);
             var hardware = new Hardware();
             Safe("Hardware scan", () => hardware.Scan());
-            foreach (DeviceRecord record in hardware.Records)
-                if (!string.IsNullOrEmpty(record.Version)) _installed.Add(record.Version);
+            foreach (DeviceRecord record in hardware.Records.Where(r => r.Problem == 28 || r.BasicDriver))
+                OnLog((record.BasicDriver ? "Windows basic driver | " : "Missing driver | ") + record.Name + " | " + string.Join(", ", record.HardwareIds));
             OnDevices(hardware.Records.Count);
             OnPhase("hardware", true);
 
@@ -81,7 +84,11 @@ namespace DriversGet
             if (hardware.IntelWifi) tasks.Add(Task.Run(() => Safe("Intel Wi-Fi", () => Intel("Wi-Fi", "Intel Wi-Fi driver", "wifi", true))));
             if (hardware.IntelLan) tasks.Add(Task.Run(() => Safe("Intel Ethernet", () => Intel("Ethernet", "Intel Ethernet driver pack", "ethernet", true))));
             if (hardware.IntelBluetooth) tasks.Add(Task.Run(() => Safe("Intel Bluetooth", () => Intel("Bluetooth", "Intel Bluetooth installer", "bluetooth", false))));
-            if (UpdateCatalog.Candidates(hardware).Count != 0) tasks.Add(Task.Run(() => Safe("Update Catalog", () => Catalog(hardware))));
+            var catalog = Task.Run(() =>
+            {
+                Safe("Update Catalog", () => Catalog(hardware));
+                Progress("");
+            });
             tasks.Add(Task.Run(() => Safe("Dell", () => Dell())));
             tasks.Add(Task.Run(() => Safe("ASUS", () => Asus())));
             Task.WaitAll(tasks.ToArray());
@@ -95,31 +102,20 @@ namespace DriversGet
                 if (result != null && !SkipWindowsUpdate) Safe("Windows Update", () => Offers(result, hardware));
             }
             OnPhase("update", true);
+            catalog.Wait();
         }
 
         private void Emit(DriverItem item)
         {
-            if (item.Key != null && InstalledKeys.Has(item.Key)) { OnLog("Already installed | " + item.Title); return; }
-            string version = AlreadyPresent(item);
-            if (version != null) { OnLog("Already installed (" + version + " is on this PC) | " + item.Title); return; }
+            if (item.Key != null && InstalledKeys.Has(item.Key)) { OnLog("Previously accepted | " + item.Title); return; }
             OnItem(item);
-        }
-
-        private HashSet<string> _installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        // Package titles carry the driver version. If a present device already
-        // runs exactly that version, the package was installed earlier.
-        private string AlreadyPresent(DriverItem item)
-        {
-            foreach (Match m in Regex.Matches(item.Title + " " + item.Offered, @"(?<![\d.])\d+(?:\.\d+){2,3}(?![\d.])"))
-                if (_installed.Contains(m.Value) || _installed.Contains(m.Value + ".0")) return m.Value;
-            return null;
         }
 
         // ---- Windows Update ------------------------------------------------
 
         private void Offers(CatalogResult result, Hardware hardware)
         {
+            if (result.Error != null || !result.Success) Partial = true;
             if (!result.Success) { OnLog("Windows Update | " + result.Error); return; }
             if (result.Error != null) OnLog("Windows Update | " + result.Error);
             foreach (CatalogDriver d in result.Drivers)
@@ -137,6 +133,12 @@ namespace DriversGet
                     Offered = d.DriverVersion,
                     SizeMb = d.SizeMb,
                     Checked = d.Recommended,
+                    Download = folder =>
+                    {
+                        string message = WindowsDriverCatalog.DownloadDriver(driver);
+                        if (!message.StartsWith("Downloaded")) throw new InvalidOperationException(message);
+                        return message;
+                    },
                     Install = log =>
                     {
                         bool restart;
@@ -171,7 +173,7 @@ namespace DriversGet
                 if (adapter.IndexOf("GeForce RTX", StringComparison.OrdinalIgnoreCase) >= 0 && seen.Add("NVIDIA"))
                 {
                     DriverInfo info = DriverSources.GetLatest(Vendor.Nvidia);
-                    if (info.HasDirectUrl)
+                    if (info.HasDirectUrl && (device.BasicDriver || DriverSources.IsNewerGeForce(device.Version, info.Version)))
                         Emit(Package("NVIDIA Game Ready driver", adapter, "NVIDIA", "display", info.DownloadUrl,
                             GeForceVersion(device.Version), info.Version));
                     else OnLog("NVIDIA | " + info.Note);
@@ -199,22 +201,29 @@ namespace DriversGet
 
         private void Catalog(Hardware hardware)
         {
-            foreach (UpdateCatalog.Device device in UpdateCatalog.Find(hardware, OnLog))
+            foreach (UpdateCatalog.Device device in UpdateCatalog.Find(hardware, message => { Partial = true; OnLog(message); }, Progress, Cancel.Token))
             {
                 List<UpdateCatalog.Offer> offers = device.Offers;
                 UpdateCatalog.Offer top = offers[0];
                 string current = hardware.InstalledVersion(device.Ids[0]);
-                Emit(new DriverItem
+                // Catalog eligibility was checked against this device's current version.
+                OnItem(new DriverItem
                 {
                     Key = "msu|" + top.Id,
                     Title = current == "missing" ? device.Name : top.Title,
-                    Detail = current == "missing" ? "No driver installed  |  " + top.Title : device.Ids[0],
+                    Detail = top.DownloadOnly ? "Download only | " + top.Title : current == "missing" ? "No driver installed  |  " + top.Title : device.Name,
                     Source = "Microsoft Update Catalog",
                     Kind = Classify(top.Title + " " + device.Name + " " + device.Ids[0].Replace("HDAUDIO", "audio")),
                     Current = current,
                     Offered = top.Version.ToString(),
-                    Checked = true,
-                    Install = log => Tracked(log, track => UpdateCatalog.Install(offers, track))
+                    Checked = !top.DownloadOnly,
+                    Download = folder => UpdateCatalog.Save(offers, folder),
+                    Install = log =>
+                    {
+                        if (!top.DownloadOnly) return Tracked(log, track => UpdateCatalog.Install(offers, track));
+                        log("Saved for manual setup | " + UpdateCatalog.Save(offers, AppSettings.Load().DownloadFolder));
+                        return false;
+                    }
                 });
             }
         }
@@ -258,6 +267,7 @@ namespace DriversGet
                 Emit(new DriverItem
                 {
                     Key = "asus|" + p.sha256,
+                    Download = folder => AsusCatalog.Save(p, folder),
                     Title = p.Title,
                     Detail = "ASUS " + model,
                     Source = "ASUS",
@@ -286,6 +296,7 @@ namespace DriversGet
             return new DriverItem
             {
                 Key = "url|" + url,
+                Download = folder => Packages.SaveOfficial(url, folder),
                 Title = title, Detail = detail, Source = source, Kind = kind,
                 Current = current ?? "", Offered = offered ?? "", Checked = true,
                 Install = log => Tracked(log, track =>
@@ -306,7 +317,7 @@ namespace DriversGet
                 log(message);
             };
             bool restart = work(track);
-            if (!accepted && !restart) throw new NothingToDo("Already up to date for this PC");
+            if (!accepted && !restart) throw new NothingToDo("No eligible driver was accepted");
             return restart;
         }
 
@@ -344,7 +355,8 @@ namespace DriversGet
 
         private static string FilePath()
         {
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DriversGet", "installed.txt");
+            // Legacy history also recorded attempts where no INF was accepted.
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DriversGet", "accepted.txt");
         }
 
         internal static bool Has(string key)
@@ -365,6 +377,52 @@ namespace DriversGet
                 }
             }
             catch (Exception) { }
+        }
+    }
+
+    internal static class DriverCleanup
+    {
+        internal static IEnumerable<string> Superseded(IEnumerable<DeviceRecord> before,
+            IEnumerable<DeviceRecord> after, IEnumerable<DeviceRecord> all)
+        {
+            var active = after.ToDictionary(d => d.InstanceId, StringComparer.OrdinalIgnoreCase);
+            var referenced = new HashSet<string>(all.Select(d => d.InfName), StringComparer.OrdinalIgnoreCase);
+            foreach (var group in before.Where(d => Regex.IsMatch(d.InfName ?? "", @"^oem[0-9]+\.inf$", RegexOptions.IgnoreCase))
+                .GroupBy(d => d.InfName, StringComparer.OrdinalIgnoreCase))
+            {
+                if (referenced.Contains(group.Key)) continue;
+                if (group.All(old =>
+                {
+                    DeviceRecord current;
+                    Version previous, next;
+                    return active.TryGetValue(old.InstanceId, out current) && current.Problem == 0 &&
+                        Regex.IsMatch(current.InfName ?? "", @"^oem[0-9]+\.inf$", RegexOptions.IgnoreCase) &&
+                        !string.Equals(current.InfName, old.InfName, StringComparison.OrdinalIgnoreCase) &&
+                        Version.TryParse(old.Version, out previous) && Version.TryParse(current.Version, out next) &&
+                        previous.Revision >= 0 && next.Revision >= 0 && next > previous;
+                })) yield return group.Key;
+            }
+        }
+
+        internal static void Run(List<DeviceRecord> before, Action<string> log)
+        {
+            if (WindowsTarget.Current.Build < 14393) return;
+            try
+            {
+                var after = DeviceEnumerator.Present();
+                var all = DeviceEnumerator.Enumerate(true);
+                foreach (string inf in Superseded(before, after, all))
+                {
+                    try
+                    {
+                        log("Cleanup | " + ObsoleteDriver.RemoveReplaced(inf, () =>
+                            Superseded(before, DeviceEnumerator.Present(), DeviceEnumerator.Enumerate(true))
+                                .Contains(inf, StringComparer.OrdinalIgnoreCase)));
+                    }
+                    catch (Exception ex) { log("Cleanup skipped | " + inf + " | " + ex.Message); }
+                }
+            }
+            catch (Exception ex) { log("Cleanup skipped | " + ex.Message); }
         }
     }
 
@@ -436,6 +494,7 @@ namespace DriversGet
             Append("---- install run, " + batch.Count + " item(s)");
             // A network driver resets its adapter and cuts the connection, which broke
             // the downloads queued behind it. Run those last (OrderBy is stable).
+            var before = DeviceEnumerator.Present();
             batch = batch.OrderBy(x => x.Kind == "ethernet" || x.Kind == "wifi" ? 1 : 0).ToList();
             for (int i = 0; i < batch.Count; i++)
             {
@@ -448,7 +507,8 @@ namespace DriversGet
                 {
                     bool restart = WithRetry(item, changed);
                     item.State = restart ? ItemState.Restart : ItemState.Done;
-                    InstalledKeys.Add(item.Key);
+                    if (!restart && item.Key != null && !item.Key.StartsWith("msu|") &&
+                        !item.Message.StartsWith("Saved for manual setup")) InstalledKeys.Add(item.Key);
                     if (item.Message == "Starting..." || item.Message.Length == 0) item.Message = "Installed";
                     if (restart)
                     {
@@ -466,7 +526,8 @@ namespace DriversGet
                 {
                     item.State = ItemState.Done;
                     item.Message = ex.Message;
-                    InstalledKeys.Add(item.Key);
+                    item.Unchanged = true;
+                    Append(item.Title + " | " + ex.Message);
                 }
                 catch (Exception ex)
                 {
@@ -476,6 +537,9 @@ namespace DriversGet
                 }
                 changed();
             }
+            if (batch.Any(i => i.State == ItemState.Done && !i.Unchanged && !i.Message.StartsWith("Saved for manual setup")) &&
+                !batch.Any(i => i.State == ItemState.Failed))
+                DriverCleanup.Run(before, Append);
             return false;
         }
     }

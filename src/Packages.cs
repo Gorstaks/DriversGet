@@ -80,22 +80,47 @@ namespace DriversGet
             finally { if (Directory.Exists(output)) Directory.Delete(output, true); }
         }
 
-        internal bool Official(string url)
+        private static void FetchOfficial(Uri uri, string file)
         {
-            Uri uri = new Uri(url);
             if (uri.Scheme != "https" || !(uri.Host == "drivers.amd.com" ||
                 uri.Host.EndsWith(".nvidia.com", StringComparison.OrdinalIgnoreCase) || uri.Host == "downloadmirror.intel.com"))
                 throw new InvalidDataException("Unexpected driver origin");
+            using (var client = new WebClient())
+            {
+                if (uri.Host == "drivers.amd.com") client.Headers[HttpRequestHeader.Referer] = "https://www.amd.com/";
+                client.DownloadFile(uri, file);
+            }
+        }
+
+        internal static string SaveOfficial(string url, string folder)
+        {
+            var uri = new Uri(url);
+            string name = Path.GetFileName(uri.AbsolutePath);
+            if (!Regex.IsMatch(name, @"^[\w.()+ -]+\.(zip|exe)$", RegexOptions.IgnoreCase))
+                throw new InvalidDataException("Unexpected driver filename");
+            string dir = Path.Combine(folder, "DriversGet-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            string path = Path.Combine(dir, name);
+            try
+            {
+                FetchOfficial(uri, path);
+                if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    VerifiedDownloads.Check(path, uri.Host == "drivers.amd.com" ? "Advanced Micro Devices, Inc." :
+                        uri.Host == "downloadmirror.intel.com" ? "Intel Corporation" : "NVIDIA Corporation");
+                return path;
+            }
+            catch { File.Delete(path); throw; }
+        }
+
+        internal bool Official(string url)
+        {
+            Uri uri = new Uri(url);
             log("Downloading " + uri.Segments[uri.Segments.Length - 1]);
             string file = Path.Combine(root, "vendor.package");
             string output = Path.Combine(root, "unzipped");
             try
             {
-                using (var client = new WebClient())
-                {
-                    if (uri.Host == "drivers.amd.com") client.Headers[HttpRequestHeader.Referer] = "https://www.amd.com/";
-                    client.DownloadFile(uri, file);
-                }
+                FetchOfficial(uri, file);
                 if (!uri.AbsolutePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) return Expand(file, false);
                 ZipFile.ExtractToDirectory(file, output);
                 return DriverPipeline.InstallFolder(output, false, log);

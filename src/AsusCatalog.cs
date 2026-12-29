@@ -5,7 +5,6 @@ using System.IO.Compression;
 using System.Linq;
 using System.Management;
 using System.Net;
-using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
@@ -94,14 +93,25 @@ namespace DriversGet
 
         internal static void Fetch(Package p, string root)
         {
-            string zip = Path.Combine(root, "package.zip");
-            using (var client = new WebClient())
-                client.DownloadFile("https://dlcdnets.asus.com" + p.DownloadUrl["Global"], zip);
-            using (var hash = SHA256.Create())
-            using (var stream = File.OpenRead(zip))
-                if (!string.Equals(BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", ""), p.sha256,
-                    StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("ASUS checksum mismatch");
+            string zip = Save(p, root);
             ZipFile.ExtractToDirectory(zip, Path.Combine(root, "drivers"));
+        }
+
+        internal static string Save(Package p, string root)
+        {
+            Directory.CreateDirectory(root);
+            string zip = Path.Combine(root, p.sha256 + ".zip");
+            string temp = zip + "." + Guid.NewGuid().ToString("N") + ".part";
+            try
+            {
+                using (var client = new WebClient())
+                    client.DownloadFile("https://dlcdnets.asus.com" + p.DownloadUrl["Global"], temp);
+                Packages.Verify(temp, p.sha256.ToUpperInvariant());
+                if (File.Exists(zip)) File.Replace(temp, zip, null);
+                else File.Move(temp, zip);
+                return zip;
+            }
+            finally { if (File.Exists(temp)) File.Delete(temp); }
         }
     }
 }

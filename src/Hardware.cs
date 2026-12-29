@@ -67,6 +67,9 @@ namespace DriversGet
             return id != null && versions.TryGetValue(id, out values) ? string.Join(", ", values.Distinct().ToArray()) : "";
         }
 
+        // Windows build numbers on inbox fallback drivers are unrelated to OEM versions.
+        private static bool Basic(string value) { return value.StartsWith("Windows basic "); }
+
         internal bool Suitable(string id, Version next, bool missingOnly)
         {
             List<string> values;
@@ -74,6 +77,7 @@ namespace DriversGet
             foreach (string value in values)
             {
                 Version current;
+                if (Basic(value) && !missingOnly && next != null && next.Revision >= 0) continue;
                 if (value != "missing" && (missingOnly || !Version.TryParse(value, out current)
                     || current.Revision < 0 || next <= current)) return false;
             }
@@ -92,11 +96,12 @@ namespace DriversGet
             }
             string offer = d.DriverVersion;
             if (string.IsNullOrEmpty(offer))
-                offer = Regex.Match(d.Title, @" - (\d+\.\d+\.\d+\.\d+)$").Groups[1].Value;
+                offer = Regex.Match(d.Title, @"(?: - |\()(\d+\.\d+\.\d+\.\d+)\)?$").Groups[1].Value;
             Version next, current;
             foreach (string value in installed)
             {
                 if (value == "missing") continue;
+                if (Basic(value) && Version.TryParse(offer, out next) && next.Revision >= 0) continue;
                 if (!Version.TryParse(offer, out next) || !Version.TryParse(value, out current)
                     || next.Revision < 0 || current.Revision < 0)
                     d.SkipReason = "Version unknown";
@@ -115,6 +120,7 @@ namespace DriversGet
                 int error = row.Problem;
                 string version = row.Version;
                 if (string.IsNullOrEmpty(version)) version = error == 28 ? "missing" : "unknown";
+                if (row.BasicDriver) version = "Windows basic " + version;
                 string[] ids = row.HardwareIds;
                 string key = row.InstanceId;
                 string name = row.Name;

@@ -129,15 +129,30 @@ namespace DriversGet
 
         internal string Remove()
         {
+            return ExportAndRemove(Published, Digest, Original, () =>
+                Scan().Any(p => p.Published == Published && p.Digest == Digest && p.Replacement == Replacement));
+        }
+
+        internal static string RemoveReplaced(string published, Func<bool> stillUnused)
+        {
+            if (!Regex.IsMatch(published, @"^oem[0-9]+\.inf$", RegexOptions.IgnoreCase))
+                throw new InvalidDataException("Expected an OEM driver package.");
+            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF", published);
+            string digest = Hash(path);
+            return ExportAndRemove(published, digest, null, () => stillUnused() && Hash(path) == digest);
+        }
+
+        private static string ExportAndRemove(string Published, string Digest, string Original, Func<bool> recheck)
+        {
             string tool = Path.Combine(Environment.SystemDirectory, "pnputil.exe");
             string backup = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "DriversGet", "DriverBackups", Published + "-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(backup);
             if (DriverPipeline.Execute(tool, "/export-driver " + Published + " \"" + backup + "\"") != 0 ||
                 !Directory.EnumerateFiles(backup, "*.inf", SearchOption.AllDirectories)
-                    .Any(f => Path.GetFileName(f).Equals(Original, StringComparison.OrdinalIgnoreCase) && Hash(f) == Digest))
+                    .Any(f => (Original == null || Path.GetFileName(f).Equals(Original, StringComparison.OrdinalIgnoreCase)) && Hash(f) == Digest))
                 throw new IOException("Backup verification failed. Package retained.");
-            if (!Scan().Any(p => p.Published == Published && p.Digest == Digest && p.Replacement == Replacement))
+            if (!recheck())
                 return "Skipped because device bindings changed. Backup " + backup;
             int code = DriverPipeline.Execute(tool, "/delete-driver " + Published);
             if (code == 0 && File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF", Published)))

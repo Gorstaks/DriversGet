@@ -1,5 +1,6 @@
+param([string]$OutDir = (Join-Path $PSScriptRoot 'bin'))
 $ErrorActionPreference = 'Stop'
-$app = [Reflection.Assembly]::LoadFile((Join-Path $PSScriptRoot 'bin\DriversGet.exe'))
+$app = [Reflection.Assembly]::LoadFile((Resolve-Path (Join-Path $OutDir 'DriversGet.exe')).Path)
 $hardware = $app.GetType('DriversGet.Hardware')
 $device = [Activator]::CreateInstance($hardware)
 $hardware.GetMethod('Add',36).Invoke($device,@('PCI\TEST','1.2.3.10'))
@@ -15,6 +16,43 @@ foreach ($version in '559.99','560.94','560.95','unknown') {
     if ($check.Invoke($null,@('32.0.15.6094',$version)) -ne ($version -eq '560.95')) { throw "GeForce comparison failed for $version" }
 }
 Write-Output 'Version checks passed'
+$recordType = $app.GetType('DriversGet.DeviceRecord')
+function New-TestDriverRecord([string]$instance, [string]$inf, [string]$version) {
+    $record = [Activator]::CreateInstance($recordType)
+    $recordType.GetField('InstanceId',36).SetValue($record,$instance)
+    $recordType.GetField('InfName',36).SetValue($record,$inf)
+    $recordType.GetField('Version',36).SetValue($record,$version)
+    $recordType.GetField('HardwareIds',36).SetValue($record,[string[]]@($instance))
+    return $record
+}
+$old = New-TestDriverRecord 'PCI\TEST' 'oem123.inf' '1.2.3.10'
+$new = New-TestDriverRecord 'PCI\TEST' 'oem124.inf' '1.2.3.11'
+$other = New-TestDriverRecord 'PCI\OTHER' 'oem123.inf' '1.2.3.10'
+$hardware.GetField('Records',36).GetValue($device).Add($old)
+$candidates = $app.GetType('DriversGet.UpdateCatalog').GetMethod('Candidates',40)
+if ($candidates.Invoke($null,@($device)).Count -ne 1) { throw 'Installed OEM device omitted' }
+$cleanup = $app.GetType('DriversGet.DriverCleanup').GetMethod('Superseded',40)
+function Get-TestCleanup($beforeRecord,$afterRecord,$extra) {
+    $before = [Array]::CreateInstance($recordType,1)
+    $before[0] = $beforeRecord
+    $after = [Array]::CreateInstance($recordType,1)
+    $after[0] = $afterRecord
+    $all = [Array]::CreateInstance($recordType,2)
+    $all[0] = $afterRecord
+    $all[1] = $extra
+    foreach ($inf in $cleanup.Invoke($null,@($before,$after,$all))) { $inf }
+}
+if ((Get-TestCleanup $old $new $new) -ne 'oem123.inf') { throw 'Old package not selected' }
+if (Get-TestCleanup $old $new $other) { throw 'Shared package selected' }
+if (Get-TestCleanup $new $old $old) { throw 'Downgrade selected' }
+if (Get-TestCleanup $old $other $other) { throw 'Missing device selected' }
+$recordType.GetField('Problem',36).SetValue($new,28)
+if (Get-TestCleanup $old $new $new) { throw 'Broken replacement selected' }
+$hardware.GetMethod('Add',36).Invoke($device,@('HDAUDIO\TEST','Windows basic 10.0.26100.1'))
+$suitable = $hardware.GetMethod('Suitable',36)
+if (!$suitable.Invoke($device,@('HDAUDIO\TEST',[version]'6.0.9888.1',$false))) { throw 'OEM replacement suppressed by Windows version' }
+if ($suitable.Invoke($device,@('HDAUDIO\TEST',[version]'6.0.9888.1',$true))) { throw 'Basic driver treated as missing' }
+Write-Output 'Installed driver, fallback and cleanup checks passed'
 $pipeline = $app.GetType('DriversGet.DriverPipeline')
 $match = $pipeline.GetMethod('MatchInf',40)
 $inf = "Class=Net" + [Environment]::NewLine + "DriverVer=01/01/2026,1.2.3.11" + [Environment]::NewLine + "%Name%=Install,PCI\TEST"
@@ -37,6 +75,19 @@ if ($framework.FrameworkName -ne '.NETFramework,Version=v4.8') { throw 'Incorrec
 $target = $app.GetType('DriversGet.WindowsTarget')
 $ctor = $target.GetConstructors(36)[0]
 $checkOs = $target.GetMethod('CatalogMatches',36)
+$parse = $app.GetType('DriversGet.UpdateCatalog').GetMethod('Parse',40)
+$client = $ctor.Invoke(@(26100,1,'AMD64'))
+if ($parse.Invoke($null,@('We did not find any results for "PCI\TEST"',$client)).Count) { throw 'Empty catalog search returned packages' }
+foreach ($invalid in 'Too many search requests. Please wait a few minutes and try again.','Service unavailable') {
+    $rejected = $false
+    try { $null = $parse.Invoke($null,@($invalid,$client)) } catch { $rejected = $true }
+    if (!$rejected) { throw 'Catalog error treated as a successful search' }
+}
+$row = '<a onclick=''goToDetails("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")''>Example SCSIAdapter Driver Update</a><td id="id_C2_R0">Windows 11 Client, version 22H2 and later</td><td id="id_C3_R0">Drivers (Other Hardware)</td><td id="id_C5_R0">1.2.3.11</td></tr>'
+$offers = $parse.Invoke($null,@(($row.Replace('1.2.3.11','1.2.3.10')+$row),$client))
+if ($offers.Count -ne 2 -or $offers[0].GetType().GetField('Version',36).GetValue($offers[0]).ToString() -ne '1.2.3.11') { throw 'Newest package not first' }
+if (!$offers[0].GetType().GetProperty('DownloadOnly',36).GetValue($offers[0],$null)) { throw 'Storage package marked for install' }
+Write-Output 'Catalog response and ranking checks passed'
 $section = $target.GetMethod('ExplicitServerSection',36)
 foreach ($case in @(
     @(7601,1,'Windows 7','Windows Server 2008 R2'),

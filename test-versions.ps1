@@ -16,6 +16,23 @@ foreach ($version in '559.99','560.94','560.95','unknown') {
     if ($check.Invoke($null,@('32.0.15.6094',$version)) -ne ($version -eq '560.95')) { throw "GeForce comparison failed for $version" }
 }
 Write-Output 'Version checks passed'
+Add-Type -AssemblyName System.Drawing
+$fit = $app.GetType('DriversGet.MainForm').GetMethod('FitBounds',40)
+$scale = $app.GetType('DriversGet.Stage').GetMethod('LayoutScale',40)
+$preferred = [Drawing.Size]::new(1040,740)
+foreach ($case in @(@(0,0,3840,2080,192),@(-1280,0,1280,680,144),@(0,0,800,560,192),@(0,-1080,1920,1040,96),@(0,0,3840,2080,192))) {
+    $work = [Drawing.Rectangle]::new($case[0],$case[1],$case[2],$case[3])
+    $origin = [Drawing.Point]::new(3500,1800)
+    $frame = [Drawing.Size]::new(16,40)
+    $bounds = $fit.Invoke($null,@($work,$origin,$preferred,$frame,$case[4]))
+    if (!$work.Contains($bounds)) { throw "Window outside desktop $bounds on $work" }
+    if ($case[2] -eq 3840 -and ($bounds.Width -ne 2096 -or $bounds.Height -ne 1520)) { throw 'Logical window size lost after resolution change' }
+    $w = $bounds.Width - $frame.Width
+    $h = $bounds.Height - $frame.Height
+    $factor = $scale.Invoke($null,@($w,$h,$case[4]))
+    if ($factor -le 0 -or $w/$factor -lt 859.9 -or $h/$factor -lt 579.9) { throw 'Scaled window clips controls' }
+}
+Write-Output 'Resolution, DPI and multi-monitor bounds checks passed'
 $recordType = $app.GetType('DriversGet.DeviceRecord')
 function New-TestDriverRecord([string]$instance, [string]$inf, [string]$version) {
     $record = [Activator]::CreateInstance($recordType)
@@ -153,6 +170,23 @@ foreach ($case in @(
     }
 }
 $packages = $app.GetType('DriversGet.Packages')
+$warnings = New-Object 'System.Collections.Generic.List[string]'
+$report = [Delegate]::CreateDelegate([Action[string]],$warnings,'Add')
+$workspace = $packages.GetConstructors(36)[0].Invoke(@($report))
+$root = $packages.GetField('root',36).GetValue($workspace)
+$extracted = [IO.Path]::Combine($root,'Display.Driver')
+$null = [IO.Directory]::CreateDirectory($extracted)
+$locked = [IO.File]::Open((Join-Path $extracted 'NVI2.dll'),'CreateNew','Write','None')
+try {
+    $packages.GetMethod('Cleanup',36).Invoke($workspace,@($extracted))
+    $workspace.Dispose()
+    if ($warnings.Count -ne 1 -or $warnings[0] -notlike 'Temporary cleanup warning*') { throw 'Locked DLL should only produce a cleanup warning' }
+} finally {
+    $locked.Dispose()
+    $workspace.Dispose()
+}
+if (Test-Path -LiteralPath $root) { throw 'Unlocked temporary directory was not removed' }
+Write-Output 'Locked graphics DLL cleanup checks passed'
 $entries = $packages.GetMethod('Entries',40)
 $listing = " 25|./SDIO_Update/drivers/DP_Battery_1.7z" + [Environment]::NewLine + "245|./SDIO_Update/indexes/SDIO/DP_Battery_1.bin"
 if ($entries.Invoke($null,@($listing,$true))['DP_Battery_1'] -ne 245 -or

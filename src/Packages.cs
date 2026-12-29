@@ -26,8 +26,34 @@ namespace DriversGet
 
         public void Dispose()
         {
-            try { Directory.Delete(root, true); }
-            catch (Exception ex) { log("Temporary cleanup failed | " + ex.Message); }
+            Cleanup(root);
+        }
+
+        // A driver helper may still hold an extracted DLL after PnPUtil exits.
+        // Cleanup must not replace the install result or prevent activation checks.
+        private void Cleanup(string path)
+        {
+            bool final = path == root;
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    if (Directory.Exists(path)) Directory.Delete(path, true);
+                    else if (File.Exists(path)) File.Delete(path);
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    if (!(ex is IOException || ex is UnauthorizedAccessException)) throw;
+                    if (!final) return; // Dispose retries the entire workspace.
+                    if (attempt == 3)
+                    {
+                        log("Temporary cleanup warning | " + root + " | " + ex.Message);
+                        return;
+                    }
+                    System.Threading.Thread.Sleep(250 * (attempt + 1));
+                }
+            }
         }
 
         internal static void Verify(string path, string expected)
@@ -77,7 +103,7 @@ namespace DriversGet
                 RunTool(extractor, "x -y -t7z -o\"" + output + "\" \"" + source + "\"", root);
                 return DriverPipeline.InstallFolder(output, missingOnly, log, displays);
             }
-            finally { if (Directory.Exists(output)) Directory.Delete(output, true); }
+            finally { Cleanup(output); }
         }
 
         private static void FetchOfficial(Uri uri, string file)
@@ -130,8 +156,8 @@ namespace DriversGet
             }
             finally
             {
-                File.Delete(file);
-                if (Directory.Exists(output)) Directory.Delete(output, true);
+                Cleanup(file);
+                Cleanup(output);
             }
         }
 

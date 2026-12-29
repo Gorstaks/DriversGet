@@ -2,7 +2,7 @@
 
 DriversGet scans Windows hardware, checks for driver packages and can install matching updates. The tray app also provides individual vendor tools.
 
-See the [changelog](CHANGELOG.md) for release history. Version 0.1.1 adds PCI graphics detection and makes the public Microsoft Update Catalog search optional.
+See the [changelog](CHANGELOG.md) for release history. Version 0.1.2 fixes a false installation failure when a graphics installer keeps a temporary file open.
 
 **[Download the portable ZIP](https://github.com/Gorstaks/DriversGet/releases/latest/download/DriversGet-net48.zip)** · [Driver scan](#hardware-scan-and-driver-installation) · [Gaming and repair](#gaming-and-repair) · [Build](#build)
 
@@ -14,7 +14,7 @@ DriversGet is an AnyCPU Windows desktop app targeting **.NET Framework 4.8**. A 
 
 ## Install
 
-The [latest release](https://github.com/Gorstaks/DriversGet/releases/latest) includes the portable ZIP, DriversGet.exe, DriversGet.exe.config and SHA256SUMS.txt. Compare the output of `Get-FileHash .\DriversGet-net48.zip -Algorithm SHA256` with the ZIP entry. GCenter retrieves the EXE and its configuration separately. If a previous attempt reported a missing configuration, refresh GCenter and retry DriversGet. Version 0.1.1 is unsigned. Package managers may take longer to receive updates.
+The [latest release](https://github.com/Gorstaks/DriversGet/releases/latest) includes the portable ZIP, DriversGet.exe, DriversGet.exe.config and SHA256SUMS.txt. Compare the output of `Get-FileHash .\DriversGet-net48.zip -Algorithm SHA256` with the ZIP entry. GCenter retrieves the EXE and its configuration separately. If a previous attempt reported a missing configuration, refresh GCenter and retry DriversGet. Version 0.1.2 is unsigned. Package managers may take longer to receive updates.
 
 ```powershell
 # Scoop
@@ -53,6 +53,14 @@ On Windows 10 and 11 x64, DriversGet reads PCI vendor, device and subsystem IDs 
 PCI detection does not guarantee a direct package. Some IDs are shared across products, and laptop manufacturers may customize drivers. Check your computer maker's support page if a generic driver is unsuitable. Windows Update remains available independently. When a vendor version cannot be compared directly to a Windows driver version, the package may need inspection before eligibility is known.
 
 **Update selected** checks the vendor executable signature and the signed display INF against the intended GPU and Windows model section. If a package cannot be unpacked, use **Download all** for manual setup. A companion audio driver cannot satisfy a graphics update. DriversGet checks the active display driver after installation. If Windows requests a restart, restart and rescan. You can also check **Device Manager → Display adapters → Properties → Driver** for the provider and version.
+
+### Display changes
+
+The main window adapts to resolution and scaling changes, including temporary low-resolution modes during graphics installation. It fits the current monitor's usable area and restores the preferred size when space returns. Keep `DriversGet.exe.config` next to the executable for per-monitor DPI support.
+
+### Temporary cleanup warnings
+
+If a driver helper still has a temporary file such as `NVI2.dll` open, DriversGet retries cleanup. If the file stays locked, the log records a **Temporary cleanup warning** with the folder path. Graphics activation checks still run. Check the **Active display driver** entry or Device Manager before retrying an installation. A cleanup warning alone does not require reinstalling the driver.
 
 ### Automatic cleanup after installation
 

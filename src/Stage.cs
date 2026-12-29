@@ -94,7 +94,14 @@ namespace DriversGet
             base.Dispose(disposing);
         }
 
-        private float Dpi { get { return Math.Max(1f, DeviceDpi / 96f); } }
+        // Use the same transform for painting and hit testing on small desktops.
+        internal static float LayoutScale(int width, int height, int dpi)
+        {
+            if (width <= 0 || height <= 0) return 1f;
+            return Math.Min(Math.Max(1f, dpi / 96f), Math.Min(width / 860f, height / 580f));
+        }
+
+        private float Dpi { get { return LayoutScale(Width, Height, DeviceDpi); } }
 
         private Font F(float px, bool bold)
         {
@@ -471,6 +478,7 @@ namespace DriversGet
 
         protected override void OnPaint(PaintEventArgs e)
         {
+            if (Width <= 0 || Height <= 0) return;
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;

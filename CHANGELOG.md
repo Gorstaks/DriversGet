@@ -1,10 +1,18 @@
 # DriversGet changelog
 
-## [Unreleased](https://github.com/Gorstaks/DriversGet/compare/v0.1.1...main)
+## [Unreleased](https://github.com/Gorstaks/DriversGet/compare/v0.1.2...main)
 
 ## Release history
 
 Dates follow the tagged commits. Each version links to its Git changes.
+
+### [0.1.2](https://github.com/Gorstaks/DriversGet/compare/v0.1.1...v0.1.2) (2026-12-29)
+
+- Refit the main window when resolution, monitor scale or desktop work area changes. Preserve the preferred size across temporary display resets and keep mouse targets aligned on small screens.
+- Fixed a false installation failure when a driver helper held a temporary file such as NVIDIA's `NVI2.dll` open. DriversGet retries cleanup and logs persistent locks as warnings so it can still verify the active display driver.
+- Added a regression test that locks a temporary DLL and verifies cleanup after the lock is released.
+
+[Release notes](release-notes/v0.1.2.md)
 
 ### [0.1.1](https://github.com/Gorstaks/DriversGet/compare/v0.1.0...v0.1.1) (2026-12-29)
 

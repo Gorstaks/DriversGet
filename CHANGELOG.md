@@ -1,22 +1,26 @@
 # DriversGet changelog
 
-## [Unreleased](https://github.com/Gorstaks/DriversGet/compare/v0.0.9...main)
+## [Unreleased](https://github.com/Gorstaks/DriversGet/compare/v0.1.0...main)
 
-### Driver discovery
+## Release history
+
+Dates follow the tagged commits. Each version links to its Git changes.
+
+### [0.1.0](https://github.com/Gorstaks/DriversGet/compare/v0.0.9...v0.1.0) (2026-12-29)
+
+#### Driver discovery
 
 - Search Microsoft Update Catalog for every connected device with a usable hardware ID, including devices already running OEM drivers. Hardware IDs are sent to Microsoft even when Windows Update Agent checks are disabled.
 - Prioritize missing drivers and recognize Microsoft basic display, HD audio and Bluetooth drivers. Compare OEM versions against the relevant hardware instead of suppressing a package because another device has the same version.
 - Show results during the scan. Retry rate-limited searches, report incomplete scans and reuse successful catalog responses for 15 minutes.
 - Report unchanged packages separately and ignore the old install history that included unsuccessful matches. Some manufacturer packages may appear again on the first scan.
 
-### Downloads and cleanup
+#### Downloads and cleanup
 
 - Use **Download listed** during a scan or **Download all** after it finishes to save packages without installing. Windows Update uses its own cache. Catalog storage controller packages are available for manual setup.
 - After a successful installation batch, automatically back up and remove unused OEM packages replaced by newer drivers on healthy devices. Skip cleanup after failures or restart requests. Check disconnected devices and verify the exported INF before removal. Removing the old package can prevent one-click rollback.
 
-## Release history
-
-Dates follow the tagged commits. Each version links to its Git changes.
+[Release notes](release-notes/v0.1.0.md)
 
 ### [0.0.9](https://github.com/Gorstaks/DriversGet/compare/v0.0.8...v0.0.9) (2026-12-28)
 

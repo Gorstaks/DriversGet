@@ -2,7 +2,7 @@
 
 DriversGet scans Windows hardware, checks for driver packages and can install matching updates. The tray app also provides individual vendor tools.
 
-See the [changelog](CHANGELOG.md) for release history. The full catalog scan, download-only controls and automatic cleanup described below are available in the source build after 0.0.9.
+See the [changelog](CHANGELOG.md) for release history. The full catalog scan, download-only controls and automatic cleanup described below are available starting with 0.1.0.
 
 **[Download the portable ZIP](https://github.com/Gorstaks/DriversGet/releases/latest/download/DriversGet-net48.zip)** · [Driver scan](#hardware-scan-and-driver-installation) · [Gaming and repair](#gaming-and-repair) · [Build](#build)
 
@@ -14,7 +14,7 @@ DriversGet is an AnyCPU Windows desktop app targeting **.NET Framework 4.8**. A 
 
 ## Install
 
-The [latest release](https://github.com/Gorstaks/DriversGet/releases/latest) includes the portable ZIP, DriversGet.exe, DriversGet.exe.config and SHA256SUMS.txt. Compare the output of `Get-FileHash .\DriversGet-net48.zip -Algorithm SHA256` with the ZIP entry. GCenter retrieves the EXE and its configuration separately. If a previous attempt reported a missing configuration, refresh GCenter and retry DriversGet. Version 0.0.9 is unsigned. Package managers may take longer to receive updates.
+The [latest release](https://github.com/Gorstaks/DriversGet/releases/latest) includes the portable ZIP, DriversGet.exe, DriversGet.exe.config and SHA256SUMS.txt. Compare the output of `Get-FileHash .\DriversGet-net48.zip -Algorithm SHA256` with the ZIP entry. GCenter retrieves the EXE and its configuration separately. If a previous attempt reported a missing configuration, refresh GCenter and retry DriversGet. Version 0.1.0 is unsigned. Package managers may take longer to receive updates.
 
 ```powershell
 # Scoop

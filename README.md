@@ -16,16 +16,32 @@ DriversGet is an AnyCPU Windows desktop app targeting **.NET Framework 4.8**. A 
 
 The [latest release](https://github.com/Gorstaks/DriversGet/releases/latest) includes the portable ZIP, DriversGet.exe, DriversGet.exe.config and SHA256SUMS.txt. Compare the output of `Get-FileHash .\DriversGet-net48.zip -Algorithm SHA256` with the ZIP entry. GCenter retrieves the EXE and its configuration separately. If a previous attempt reported a missing configuration, refresh GCenter and retry DriversGet. Version 0.1.2 is unsigned. Package managers may take longer to receive updates.
 
+Choose one installation method in PowerShell. Add the Gorstaks bucket once per Windows account, then run the install command.
+
+**WinGet**
+
 ```powershell
-# Scoop
+winget install --id Gorstaks.DriversGet --exact --source winget
+```
+
+**Scoop**
+
+```powershell
 scoop bucket add gorstaks https://github.com/Gorstaks/scoop-bucket
 scoop install gorstaks/driversget
+```
 
-# Chocolatey (administrator PowerShell)
+**Chocolatey** (administrator PowerShell)
+
+```powershell
 choco install gorstaks-driversget
 ```
 
-Update with `scoop update gorstaks/driversget` or `choco upgrade gorstaks-driversget`.
+Use the same manager for updates.
+
+- `winget upgrade --id Gorstaks.DriversGet --exact --source winget`
+- `scoop update gorstaks/driversget`
+- `choco upgrade gorstaks-driversget`
 
 ## Hardware scan and driver installation
 DriversGet scans when it starts. It reads connected hardware directly from SetupAPI (tens of milliseconds), then checks sources in parallel and lists every update with a checkbox. Choose **Update selected** to install the checked rows one at a time. Installing needs administrator rights, so the app asks for elevation at launch. The full install log is at `%LOCALAPPDATA%\DriversGet\last-run.log`.
